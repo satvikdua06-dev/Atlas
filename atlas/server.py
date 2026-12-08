@@ -1,0 +1,180 @@
+"""Local web server. Binds to 127.0.0.1 only; rejects foreign Host headers and cross-site API calls."""
+import json
+import threading
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+from . import db
+from .config import BASE
+from .engine import Engine
+
+WEB = BASE / "web"
+STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
+          "/app.js": ("app.js", "application/javascript; charset=utf-8"),
+          "/style.css": ("style.css", "text/css; charset=utf-8"),
+          "/graph.js": ("graph.js", "application/javascript; charset=utf-8")}
+
+
+def serve(cfg, log, open_browser=True):
+    eng = Engine(cfg)
+    port = cfg["port"]
+    allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    state = {"busy": False, "log": [], "last": None, "ocr": False, "stop_ocr": False}
+    job_lock = threading.Lock()
+
+    def plog(msg):
+        log(msg)
+        state["log"].append(time.strftime("%H:%M:%S ") + msg)
+        del state["log"][:-300]
+
+    from .models import ensure_loaded
+    threading.Thread(target=ensure_loaded, args=(cfg, plog), daemon=True).start()
+
+    def run_job(force_structure=False, ocr=None):
+        """Index (+ structure). ocr=True: also read all pending handwriting; None: only if auto_ocr and the
+        index found new scanned files."""
+        if not job_lock.acquire(blocking=False):
+            return False
+
+        def job():
+            from .indexer import index
+            from .ocr import pending, run_ocr
+            from .structure import build
+            state["busy"] = True
+            try:
+                con = db.connect(cfg["db_path"])
+                before = {r["id"] for r in pending(con, cfg)}
+                changed = index(cfg, con, plog)
+                if changed or force_structure:
+                    build(cfg, con, plog)
+                new_scans = {r["id"] for r in pending(con, cfg)} - before
+                if ocr or (ocr is None and cfg.get("auto_ocr") and new_scans):
+                    state["ocr"], state["stop_ocr"] = True, False
+                    try:
+                        if run_ocr(cfg, con, plog, stop=lambda: state["stop_ocr"]):
+                            build(cfg, con, plog)
+                    finally:
+                        state["ocr"] = False
+                con.close()
+            except Exception as e:  # keep the server alive
+                plog(f"Error during indexing: {type(e).__name__}: {e}")
+            finally:
+                state["busy"] = False
+                state["last"] = time.time()
+                job_lock.release()
+
+        threading.Thread(target=job, daemon=True).start()
+        return True
+
+    def watcher():
+        minutes = cfg.get("watch_minutes") or 0
+        while minutes > 0:
+            time.sleep(minutes * 60)
+            run_job()
+
+    threading.Thread(target=watcher, daemon=True).start()
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _send(self, code, body, ctype="application/json; charset=utf-8"):
+            data = body if isinstance(body, bytes) else json.dumps(body).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy",
+                             "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                             "connect-src 'self'")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _guard(self, path):
+            if self.headers.get("Host") not in allowed_hosts:
+                self._send(403, {"error": "bad host"})
+                return False
+            if path.startswith("/api/") and self.headers.get("X-Atlas") != "1":
+                self._send(403, {"error": "missing header"})
+                return False
+            return True
+
+        def _body(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            return json.loads(self.rfile.read(n).decode("utf-8") or "{}") if n else {}
+
+        def do_GET(self):
+            u = urlparse(self.path)
+            if not self._guard(u.path):
+                return
+            qs = {k: v[0] for k, v in parse_qs(u.query).items()}
+            try:
+                if u.path in STATIC:
+                    fname, ctype = STATIC[u.path]
+                    return self._send(200, (WEB / fname).read_bytes(), ctype)
+                if u.path == "/api/status":
+                    return self._send(200, {**eng.stats(), "busy": state["busy"], "log": state["log"][-40:],
+                                            "last": state["last"], "ocr_running": state["ocr"]})
+                if u.path == "/api/search":
+                    return self._send(200, eng.search(qs.get("q", ""), limit=int(qs.get("limit", 40))))
+                if u.path == "/api/tree":
+                    return self._send(200, eng.tree())
+                if u.path == "/api/graph":
+                    return self._send(200, eng.graph(qs.get("scope", "courses")))
+                if u.path == "/api/item":
+                    r = eng.item(int(qs.get("id", 0)))
+                    return self._send(200 if r else 404, r or {"error": "not found"})
+                self._send(404, {"error": "not found"})
+            except Exception as e:
+                self._send(500, {"error": f"{type(e).__name__}: {e}"})
+
+        def do_POST(self):
+            u = urlparse(self.path)
+            if not self._guard(u.path):
+                return
+            try:
+                body = self._body()
+                if u.path == "/api/ask":
+                    return self._send(200, eng.ask(str(body.get("q", ""))))
+                if u.path == "/api/ask_stream":
+                    # newline-delimited JSON: results first, then answer pieces as they are generated
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.end_headers()
+                    try:
+                        for ev in eng.ask_stream(str(body.get("q", ""))):
+                            self.wfile.write((json.dumps(ev) + "\n").encode("utf-8"))
+                            self.wfile.flush()
+                    except (BrokenPipeError, ConnectionResetError):
+                        pass
+                    self.close_connection = True
+                    return
+                if u.path in ("/api/open", "/api/reveal"):
+                    ok = eng.open(int(body.get("id", 0)), reveal=u.path.endswith("reveal"))
+                    return self._send(200 if ok else 404, {"ok": ok})
+                if u.path == "/api/ocr":
+                    if body.get("stop"):
+                        state["stop_ocr"] = True
+                        return self._send(200, {"stopping": True})
+                    return self._send(200, {"started": run_job(ocr=True)})
+                if u.path == "/api/reindex":
+                    started = run_job(force_structure=bool(body.get("structure")))
+                    return self._send(200, {"started": started})
+                self._send(404, {"error": "not found"})
+            except Exception as e:
+                self._send(500, {"error": f"{type(e).__name__}: {e}"})
+
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    url = f"http://127.0.0.1:{port}/"
+    log(f"File Atlas running at {url}  (local only - Ctrl+C to stop)")
+    if open_browser:
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass

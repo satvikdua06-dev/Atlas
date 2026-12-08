@@ -1,0 +1,28 @@
+# Your private index: text extracted from your files, embeddings, handwriting transcriptions.
+# Never commit it.
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Personal overrides (folder paths, model names)
+config.local.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.claude/
+
+# Secrets, just in case
+.env
+*.pem
+*.key

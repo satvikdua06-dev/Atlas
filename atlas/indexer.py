@@ -1,0 +1,210 @@
+"""Incremental indexing: scan -> extract -> chunk -> full-text + embeddings -> duplicates."""
+import hashlib
+import os
+import time
+from collections import defaultdict
+
+import numpy as np
+
+from . import db
+from .extract import SECRET_NAMES, chunk, extract
+from .llm import LLM, LLMError
+from .scan import scan
+from .textutil import name_tokens, norm_stem
+
+
+def file_hash(path, size):
+    h = hashlib.sha1()
+    try:
+        with open(path, "rb") as f:
+            if size <= 64 * 1024 * 1024:
+                for block in iter(lambda: f.read(1 << 20), b""):
+                    h.update(block)
+            else:  # big media / installers: sample head + tail
+                h.update(f.read(4 << 20))
+                f.seek(-(4 << 20), os.SEEK_END)
+                h.update(f.read(4 << 20))
+                h.update(str(size).encode())
+    except OSError:
+        return None
+    return h.hexdigest()
+
+
+def _header(e):
+    folder = os.path.dirname(e["rel"]) or "(top level)"
+    return f"File name: {e['name']}\nFolder: {folder}\nType: {e['category']}"
+
+
+def index(cfg, con, progress=print, do_embed=True):
+    """Bring the database in line with the folder. Returns number of changed items."""
+    t0 = time.time()
+    progress(f"Scanning {cfg['root']} ...")
+    entries = scan(cfg["root"], cfg)
+    progress(f"Found {len(entries)} items ({sum(e['kind'] == 'bundle' for e in entries)} folder bundles)")
+
+    existing = {r["path"]: r for r in con.execute("SELECT id, path, size, mtime FROM items")}
+    seen, changed = set(), 0
+    for i, e in enumerate(entries):
+        seen.add(e["path"])
+        old = existing.get(e["path"])
+        if old and old["size"] == e["size"] and abs((old["mtime"] or 0) - e["mtime"]) < 2:
+            continue
+        pages, info = extract(e, cfg)
+        chunks = chunk(pages)
+        sha = file_hash(e["path"], e["size"]) if e["kind"] == "file" else None
+        text_chars = sum(len(t) for _, t in chunks)
+        vals = (e["rel"], e["name"], e["kind"], e["ext"], e["size"], e["mtime"], sha, e["category"],
+                info.get("pages", 0), text_chars, info.get("needs_ocr", 0), info.get("note"))
+        if old:
+            item_id = old["id"]
+            db.delete_item_content(con, item_id)
+            con.execute("""UPDATE items SET rel=?, name=?, kind=?, ext=?, size=?, mtime=?, sha1=?, category=?,
+                           pages=?, text_chars=?, needs_ocr=?, note=?, embedded=0, vec=NULL WHERE id=?""",
+                        vals + (item_id,))
+        else:
+            cur = con.execute("""INSERT INTO items(rel, name, kind, ext, size, mtime, sha1, category, pages,
+                                 text_chars, needs_ocr, note, path) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                              vals + (e["path"],))
+            item_id = cur.lastrowid
+        rows = [(item_id, 0, 0, _header(e))] + [(item_id, k + 1, p, t) for k, (p, t) in enumerate(chunks)]
+        for r in rows:
+            cid = con.execute("INSERT INTO chunks(item_id, seq, page, text) VALUES(?,?,?,?)", r).lastrowid
+            con.execute("INSERT INTO chunks_fts(rowid, text) VALUES(?, ?)", (cid, r[3]))
+        if info.get("needs_ocr") and sha:
+            from .ocr import apply_ocr          # handwriting already read before (moved / renamed / copied file)
+            apply_ocr(con, item_id, sha, min(info.get("pages", 0), cfg.get("ocr_max_pages", 80)))
+        changed += 1
+        if changed % 25 == 0:
+            con.commit()
+            progress(f"Read {i + 1}/{len(entries)}: {e['name']}")
+    purged = purge_secrets(con)
+    if purged:
+        progress(f"Removed stored text of {purged} file(s) that look like keys / recovery codes")
+        changed += purged
+    removed = [r["id"] for p, r in existing.items() if p not in seen]
+    for item_id in removed:
+        db.delete_item_content(con, item_id)
+        con.execute("DELETE FROM items WHERE id=?", (item_id,))
+        con.execute("DELETE FROM edges WHERE a=? OR b=?", (item_id, item_id))
+    con.commit()
+    progress(f"Text extraction done: {changed} new/changed, {len(removed)} removed")
+
+    if do_embed:
+        embed_pending(cfg, con, progress)
+    compute_item_vectors(con)
+    mark_duplicates(con)
+    rebuild_item_fts(con)
+    db.bump_version(con)
+    progress(f"Index ready in {time.time() - t0:.0f}s")
+    return changed + len(removed)
+
+
+def purge_secrets(con):
+    """Make sure files that look like credentials keep no text in the index."""
+    n = 0
+    for r in con.execute("SELECT id, name, rel, category FROM items WHERE kind='file' AND text_chars > 0").fetchall():
+        if SECRET_NAMES.search(r["name"]):
+            db.delete_item_content(con, r["id"])
+            hdr = _header(dict(r))
+            cid = con.execute("INSERT INTO chunks(item_id, seq, page, text) VALUES(?,0,0,?)", (r["id"], hdr)).lastrowid
+            con.execute("INSERT INTO chunks_fts(rowid, text) VALUES(?, ?)", (cid, hdr))
+            con.execute("UPDATE items SET text_chars=0, embedded=0, vec=NULL, note=? WHERE id=?",
+                        ("not read (looks like a secret/credential file)", r["id"]))
+            n += 1
+    con.commit()
+    return n
+
+
+def embed_pending(cfg, con, progress=print, batch=48):
+    llm = LLM(cfg, con)
+    st = llm.status()
+    if not st["embed"]:
+        progress(f"Embedding model '{cfg['embed_model']}' not available on the local AI server - "
+                 "meaning-based search disabled until it is (keyword search still works).")
+        return False
+    todo = con.execute("SELECT COUNT(*) FROM chunks WHERE vec IS NULL").fetchone()[0]
+    if not todo:
+        return True
+    progress(f"Embedding {todo} text chunks with {cfg['embed_model']} ...")
+    done = 0
+    while True:
+        rows = con.execute("SELECT id, text FROM chunks WHERE vec IS NULL LIMIT ?", (batch,)).fetchall()
+        if not rows:
+            break
+        try:
+            vecs = llm.embed([r["text"] for r in rows])
+        except LLMError as ex:
+            progress(f"Embedding stopped: {ex}")
+            con.commit()
+            return False
+        con.executemany("UPDATE chunks SET vec=? WHERE id=?",
+                        [(db.to_blob(v), r["id"]) for v, r in zip(vecs, rows)])
+        done += len(rows)
+        if done % (batch * 10) == 0 or done == todo:
+            con.commit()
+            progress(f"Embedded {done}/{todo}")
+    con.commit()
+    return True
+
+
+def compute_item_vectors(con):
+    ids = [r[0] for r in con.execute("SELECT id FROM items WHERE embedded=0")]
+    for item_id in ids:
+        rows = con.execute("SELECT seq, vec FROM chunks WHERE item_id=? ORDER BY seq", (item_id,)).fetchall()
+        if not rows or any(r["vec"] is None for r in rows):
+            continue
+        vs = np.stack([db.from_blob(r["vec"]) for r in rows])
+        w = np.ones(len(rows), dtype=np.float32)
+        if len(rows) > 1:
+            w[0] = max(1.0, (len(rows) - 1) * 0.15)  # keep the file name meaningful for long docs
+        v = (vs * w[:, None]).sum(0)
+        con.execute("UPDATE items SET vec=?, embedded=1 WHERE id=?", (db.to_blob(v), item_id))
+    con.commit()
+
+
+def mark_duplicates(con):
+    con.execute("UPDATE items SET dup_of=NULL")
+    con.execute("DELETE FROM edges WHERE kind='version'")
+    by_hash = defaultdict(list)
+    by_stem = defaultdict(list)
+    for r in con.execute("SELECT id, name, sha1, mtime, kind FROM items WHERE kind='file'"):
+        if r["sha1"]:
+            by_hash[r["sha1"]].append(r)
+    for group in by_hash.values():
+        if len(group) < 2:
+            continue
+        group.sort(key=lambda r: (len(r["name"]), r["mtime"]))
+        for r in group[1:]:
+            con.execute("UPDATE items SET dup_of=? WHERE id=?", (group[0]["id"], r["id"]))
+    for r in con.execute("SELECT id, name FROM items WHERE kind='file' AND dup_of IS NULL"):
+        stem = norm_stem(r["name"])
+        if len(stem) >= 4:
+            by_stem[stem].append(r["id"])
+    for ids in by_stem.values():
+        for a in ids:
+            for b in ids:
+                if a < b:
+                    con.execute("INSERT OR IGNORE INTO edges(a,b,kind,weight) VALUES(?,?,'version',1)", (a, b))
+    con.commit()
+
+
+def rebuild_item_fts(con):
+    """items_fts: file name + split name tokens + placement (subject/unit names, aliases)."""
+    con.execute("DELETE FROM items_fts")
+    nodes = {r["id"]: r for r in con.execute("SELECT id, kind, parent, name, code, num, aliases FROM nodes")}
+
+    def place_words(node_id):
+        out = []
+        while node_id and node_id in nodes:
+            n = nodes[node_id]
+            out += [n["name"] or "", n["code"] or "", (n["aliases"] or "").replace('"', " ")]
+            if n["kind"] == "unit":
+                out.append(f"unit {n['num']}")
+            node_id = n["parent"]
+        return " ".join(out)
+
+    rows = con.execute("SELECT id, name, rel, node_id FROM items").fetchall()
+    con.executemany("INSERT INTO items_fts(rowid, name, keys, rel) VALUES(?,?,?,?)",
+                    [(r["id"], r["name"], " ".join(name_tokens(r["name"])) + " " + place_words(r["node_id"]),
+                      r["rel"]) for r in rows])
+    con.commit()

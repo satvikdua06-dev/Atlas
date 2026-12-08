@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>File Atlas</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">◈</span> File Atlas</div>
+  <form id="qform" class="search" autocomplete="off">
+    <input id="q" type="search" placeholder="Search your files, or ask: “everything for WCOM unit 3”" autofocus>
+    <div class="mode" role="tablist">
+      <button type="button" data-mode="search" class="on">Search</button>
+      <button type="button" data-mode="ask">Ask AI</button>
+    </div>
+    <button type="submit" class="go">Go</button>
+  </form>
+  <div class="status">
+    <span id="ai-dot" class="dot"></span><span id="ai-label">…</span>
+    <button id="ocr" class="ghost hidden" title="Read scanned / handwritten notes with the local vision model">Read handwriting</button>
+    <button id="reindex" class="ghost" title="Look for new / changed files now">Re-index</button>
+  </div>
+</header>
+
+<main class="layout">
+  <aside class="side">
+    <input id="tree-filter" type="search" placeholder="Filter tree…">
+    <div id="tree" class="tree"></div>
+  </aside>
+
+  <section class="center">
+    <nav class="tabs">
+      <button data-tab="results" class="on">Results</button>
+      <button data-tab="graph">Network</button>
+      <span class="spacer"></span>
+      <span id="stats" class="muted small"></span>
+    </nav>
+    <div id="results" class="pane on"></div>
+    <div id="graph" class="pane">
+      <div class="graph-bar">
+        <select id="scope" title="What to show">
+          <option value="courses">Courses</option>
+          <option value="study">Courses + other topics</option>
+          <option value="all">Everything</option>
+        </select>
+        <label title="Show dashed links between files with similar content"><input id="links" type="checkbox"> content links</label>
+        <button id="fit" class="ghost">Fit all</button>
+        <span id="chips" class="chips"></span>
+        <span class="muted small legend-note">Click a course to zoom in · thick blue lines = courses sharing similar content · Esc = overview</span>
+      </div>
+      <canvas id="canvas"></canvas>
+      <div id="tip" class="tip"></div>
+    </div>
+  </section>
+
+  <aside id="detail" class="detail"></aside>
+</main>
+
+<div id="log" class="log hidden"></div>
+<script src="/app.js"></script>
+<script src="/graph.js"></script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+{
+  "root": "~/Downloads",
+  "data_dir": "data",
+  "llm_base_url": "http://127.0.0.1:1234/v1",
+  "chat_model": "qwen2.5-7b-instruct-1m",
+  "embed_model": "text-embedding-nomic-embed-text-v1.5",
+  "port": 8765,
+  "watch_minutes": 10,
+  "max_pdf_pages": 800,
+  "max_text_chars": 400000,
+  "bundle_file_threshold": 150,
+  "subject_similarity_threshold": 0.79,
+  "unit_similarity_threshold": 0.8,
+  "cluster_threshold": 0.84,
+  "similar_edge_threshold": 0.82,
+  "subject_similarity_margin": 0.04,
+  "vision_model": "google/gemma-4-12b-qat",
+  "ocr_max_pages": 80,
+  "auto_ocr": true
+}
