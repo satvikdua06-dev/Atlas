@@ -21,7 +21,7 @@ from PIL import Image, ImageOps
 
 from . import db
 from .extract import chunk
-from .models import ensure_loaded, find_lms, _run
+from .vision import VisionError, ask_image as _ask, swap_back as _swap_back, swap_to_vision as _swap_to_vision
 
 OCR_SCHEMA = """
 CREATE TABLE IF NOT EXISTS ocr_pages(
@@ -40,27 +40,6 @@ FIXES = [("mirrored", ImageOps.mirror), ("rotated_180", lambda im: im.rotate(180
          ("flipped", ImageOps.flip), ("rotated_90", lambda im: im.rotate(90, expand=True)),
          ("rotated_270", lambda im: im.rotate(270, expand=True))]
 LOW_VALUE = re.compile(r"(?i)(ekg|ecg|holter|mri|ct[\s_]|angio|usg|echo|x-?ray|scan_\d|screenshot)")
-
-
-class VisionError(RuntimeError):
-    pass
-
-
-def _ask(cfg, jpeg, prompt, max_tokens):
-    body = {"model": cfg["vision_model"], "temperature": 0, "max_tokens": max_tokens, "repeat_penalty": 1.15,
-            "reasoning_effort": "none",
-            "messages": [{"role": "user", "content": [
-                {"type": "text", "text": prompt},
-                {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()}}]}]}
-    req = urllib.request.Request(cfg["llm_base_url"].rstrip("/") + "/chat/completions",
-                                 data=json.dumps(body).encode("utf-8"), headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=600) as r:
-            out = json.loads(r.read().decode("utf-8"))
-    except Exception as e:  # noqa: BLE001
-        raise VisionError(str(e)) from e
-    txt = out["choices"][0]["message"].get("content") or ""
-    return re.sub(r"<think>.*?</think>", "", txt, flags=re.S).strip()
 
 
 def _jpeg(im):
@@ -93,30 +72,6 @@ def read_page(cfg, page):
             orient = "unsure"      # nothing confirmed: read the original
     text = _ask(cfg, _jpeg(im), READ_P, 900)
     return text, orient
-
-
-# ---------------------------------------------------------------- model swap
-def _swap_to_vision(cfg, log):
-    lms = find_lms()
-    if not lms:
-        raise VisionError("LM Studio CLI not found")
-    _, ps = _run([lms, "ps"], timeout=30)
-    if cfg["chat_model"] in ps and cfg["chat_model"] != cfg["vision_model"]:
-        log(f"Unloading {cfg['chat_model']} to make room for {cfg['vision_model']} (Ask AI paused while reading)")
-        _run([lms, "unload", cfg["chat_model"]], timeout=120)
-    if cfg["vision_model"] not in ps:
-        log(f"Loading {cfg['vision_model']}...")
-        code, out = _run([lms, "load", cfg["vision_model"], "--gpu", "max", "-c", "4096", "-y"], timeout=600)
-        if code != 0:
-            raise VisionError(f"could not load {cfg['vision_model']}: {out.strip()[-300:]}")
-
-
-def _swap_back(cfg, log):
-    lms = find_lms()
-    if lms and cfg["chat_model"] != cfg["vision_model"]:
-        _run([lms, "unload", cfg["vision_model"]], timeout=120)
-    ensure_loaded(cfg, log)
-    log("Chat model restored - Ask AI available again")
 
 
 # ---------------------------------------------------------------- jobs
