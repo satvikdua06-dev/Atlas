@@ -104,3 +104,12 @@ def test_model_cannot_pick_syllabus_but_name_can(con, add_item):
     assert "study.syllabus" not in llm.calls[0][1]["properties"]["kind"]["enum"]
     assert kinds.rule_kind({"name": "DSP Syllabus 2026.pdf", "ext": ".pdf", "category": "document", "kind": "file",
                             "is_anchor": 0, "path": "x", "size": 1}, None)[0] == "study.syllabus"
+
+
+def test_unrelated_heading_change_keeps_document_prompt(con, add_item):
+    it = doc(con, add_item)
+    llm = FakeLLM({"kind": "work.reports", "reason": "r", "main_subject": ""})
+    kinds.model_kind(llm, con, it, "desc")
+    headings.set_override(con, "images.memes", hidden=True)     # not a document heading
+    kinds.model_kind(llm, con, it, "desc")
+    assert llm.calls[0][0] == llm.calls[1][0]                    # same prompt -> answer comes from the cache

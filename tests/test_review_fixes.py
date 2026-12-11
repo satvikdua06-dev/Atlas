@@ -174,3 +174,36 @@ def test_run_kinds_does_not_block_writers(tmp_path, add_item):
     errors = []
     kinds.run_kinds({}, con, Probe(), progress=lambda m: None)
     assert errors == []
+
+
+# big downloads (games, disk images): listed by name and size only, never read or fingerprinted
+def test_big_file_is_listed_not_read(idx, monkeypatch):
+    root, con, run = idx
+    from atlas import indexer as ix
+    read = []
+    monkeypatch.setattr(ix, "file_hash", lambda path, size: read.append(path) or "h")
+    (root / "GTA_Setup.zip").write_bytes(b"x" * 5000)
+    (root / "notes.txt").write_text("small notes " * 10)
+    con.execute("DELETE FROM items")
+    import atlas.config as C
+    cfg = C.load()
+    cfg.update(root=str(root), max_read_mb=0.002)
+    ix.index(cfg, con, progress=lambda m: None, do_embed=False)
+    big = dict(con.execute("SELECT * FROM items WHERE name='GTA_Setup.zip'").fetchone())
+    assert big["text_chars"] == 0 and big["sha1"] is None and "too large" in big["note"]
+    assert not any(p.endswith("GTA_Setup.zip") for p in read)
+    assert kinds.rule_kind(big, None)[0] == "other.large"
+    assert con.execute("SELECT text_chars FROM items WHERE name='notes.txt'").fetchone()[0] > 0
+
+
+def test_already_indexed_big_file_becomes_list_only(idx):
+    root, con, run = idx
+    (root / "reports.zip").write_bytes(b"x" * 5000)
+    run()                                                   # indexed with the default 300 MB limit: read
+    import atlas.config as C
+    cfg = C.load()
+    cfg.update(root=str(root), max_read_mb=0.002)
+    indexer.index(cfg, con, progress=lambda m: None, do_embed=False)
+    r = dict(con.execute("SELECT * FROM items WHERE name='reports.zip'").fetchone())
+    assert "too large" in r["note"] and r["text_chars"] == 0 and r["auto_kind"] is None
+    assert con.execute("SELECT count(*) FROM chunks WHERE item_id=? AND seq>0", (r["id"],)).fetchone()[0] == 0

@@ -90,8 +90,8 @@ def pending(con):
     rows = con.execute(
         "SELECT * FROM items WHERE category='image' AND kind='file' AND dup_of IS NULL "
         "AND (describe_status IS NULL OR describe_status='pending') "
-        "AND COALESCE(kind_id, '') NOT IN (?, 'images.icons') AND COALESCE(auto_kind, '')<>? ORDER BY mtime DESC",
-        (headings.PROTECTED, headings.PROTECTED)).fetchall()
+        "AND COALESCE(kind_id, '') NOT IN (?, 'images.icons', ?) AND COALESCE(auto_kind, '') NOT IN (?, ?) "
+        "ORDER BY mtime DESC", (headings.PROTECTED, headings.LARGE, headings.PROTECTED, headings.LARGE)).fetchall()
     return [r for r in rows if preflight.check(r["path"], r["name"]) != "protected"]
 
 

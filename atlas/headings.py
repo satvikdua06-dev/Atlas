@@ -8,6 +8,7 @@ from pathlib import Path
 UNKNOWN = "other.unknown"
 PROTECTED = "protected.credentials"
 INCOMPLETE = "other.incomplete"
+LARGE = "other.large"
 ARCHIVES = "other.archives"
 
 _FILE = Path(__file__).with_name("headings.json")

@@ -15,6 +15,7 @@ DEFAULTS = {
     "port": 8765,
     "watch_minutes": 10,
     "watch_seconds": 8,
+    "max_read_mb": 300,          # bigger files (games, disk images) are listed by name and size only
     "max_pdf_pages": 800,
     "max_text_chars": 400000,
     "bundle_file_threshold": 150,

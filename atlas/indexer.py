@@ -51,9 +51,13 @@ def index(cfg, con, progress=print, do_embed=True):
         old = existing.get(e["path"])
         if old and old["size"] == e["size"] and abs((old["mtime"] or 0) - e["mtime"]) < 2:
             continue
-        pages, info = extract(e, cfg)
+        too_big = e["kind"] == "file" and e["size"] > cfg.get("max_read_mb", 300) * 1_000_000
+        if too_big:       # a game or disk image: don't open, fingerprint or read it - just list it
+            pages, info = [], {"note": f"too large to read ({e['size'] / 1e9:.1f} GB) - listed by name and size only"}
+        else:
+            pages, info = extract(e, cfg)
         chunks = chunk(pages)
-        sha = file_hash(e["path"], e["size"]) if e["kind"] == "file" else None
+        sha = file_hash(e["path"], e["size"]) if e["kind"] == "file" and not too_big else None
         text_chars = sum(len(t) for _, t in chunks)
         vals = (e["rel"], e["name"], e["kind"], e["ext"], e["size"], e["mtime"], sha, e["category"],
                 info.get("pages", 0), text_chars, info.get("needs_ocr", 0), info.get("note"))
@@ -82,6 +86,10 @@ def index(cfg, con, progress=print, do_embed=True):
         if changed % 25 == 0:
             con.commit()
             progress(f"Read {i + 1}/{len(entries)}: {e['name']}")
+    listed = list_only_large(con, cfg)
+    if listed:
+        progress(f"{listed} file(s) over {cfg.get('max_read_mb', 300)} MB are now listed by name and size only")
+        changed += listed
     purged = purge_secrets(con)
     if purged:
         progress(f"Removed stored text of {purged} file(s) that look like keys / recovery codes")
@@ -125,6 +133,23 @@ def carry_corrections(con, old_id, new_id, old):
 def forget_owner_rows(con, item_id):
     for t in ("labels", "item_topics", "item_topic_blocks", "examples"):
         con.execute(f"DELETE FROM {t} WHERE item_id=?", (item_id,))
+
+
+def list_only_large(con, cfg):
+    """Files over the size limit that were read before keep no text: they're listed by name and size only."""
+    limit = cfg.get("max_read_mb", 300) * 1_000_000
+    n = 0
+    for r in con.execute("SELECT id, size FROM items WHERE kind='file' AND size>? "
+                         "AND COALESCE(note, '') NOT LIKE 'too large to read%'", (limit,)).fetchall():
+        for c in con.execute("SELECT id FROM chunks WHERE item_id=? AND seq>0", (r["id"],)).fetchall():
+            con.execute("DELETE FROM chunks_fts WHERE rowid=?", (c[0],))
+            con.execute("DELETE FROM chunks WHERE id=?", (c[0],))
+        con.execute("UPDATE items SET text_chars=0, note=?, auto_kind=NULL, auto_reason=NULL, main_subject=NULL, "
+                    "description=NULL, embedded=0, vec=NULL WHERE id=?",
+                    (f"too large to read ({r['size'] / 1e9:.1f} GB) - listed by name and size only", r["id"]))
+        n += 1
+    con.commit()
+    return n
 
 
 def purge_secrets(con):

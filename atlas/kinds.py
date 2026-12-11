@@ -51,6 +51,8 @@ def rule_kind(item, preflight):
         return headings.PROTECTED, "looks like a password, key or credential file"
     if preflight == "incomplete":
         return headings.INCOMPLETE, "download didn't finish"
+    if note.startswith("too large to read"):
+        return headings.LARGE, note
     if item.get("kind") == "bundle" and item.get("category") in BUNDLE_KIND:
         return BUNDLE_KIND[item["category"]], f"folder detected as {item['category'].replace('-', ' ')}"
     if item.get("is_anchor"):
@@ -114,7 +116,7 @@ def model_kind(llm, con, item, description):
     schema = {"type": "object", "additionalProperties": False, "required": ["kind", "reason", "main_subject"],
               "properties": {"kind": {"type": "string", "enum": ids}, "reason": {"type": "string"},
                              "main_subject": {"type": "string"}}}
-    msgs = [{"role": "system", "content": SYSTEM + f" [heading list {headings.list_version(con)}]"},
+    msgs = [{"role": "system", "content": SYSTEM},   # the headings below are the prompt: edits to them re-ask
             {"role": "user", "content": "Headings:\n" + "\n".join(lines) +
              f"\n\nFile: {item['name']}\n{description}"}]
     try:

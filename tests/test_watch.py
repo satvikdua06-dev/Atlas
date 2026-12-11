@@ -56,3 +56,19 @@ def test_deleted_file_counts_as_change(tmp_path):
     p.unlink()
     w.poll()
     assert w.poll() is True
+
+
+def test_growing_download_does_not_block_other_files(tmp_path):
+    w = make(tmp_path)
+    w.poll()
+    game = tmp_path / "game.iso"
+    game.write_bytes(b"x" * 100)
+    w.poll()
+    (tmp_path / "lecture.pdf").write_bytes(b"pdf")
+    for k in range(2, 5):                       # the game keeps growing on every look
+        game.write_bytes(b"x" * 100 * k)
+        os.utime(game, (time.time() + k, time.time() + k))
+        ready = w.poll()
+    assert ready is True                         # the PDF has settled even though the game hasn't
+    w.accept()
+    assert str(game) not in w.base or w.base[str(game)][0] != 500

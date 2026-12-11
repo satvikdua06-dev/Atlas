@@ -42,7 +42,10 @@ receipts, resumes, games, mods and installers.
   thousands of files, and duplicates (`file (1).pdf`) are merged.
 - **Stays up to date by itself:** while the app is open it looks at the folder every few seconds. A new
   download is read, categorised, linked and (for images) described as soon as it has finished downloading;
-  changed and deleted files are updated too. Only new or changed files are processed.
+  changed and deleted files are updated too. Only new or changed files are processed. A file that is still
+  growing (a game downloading for hours) doesn't hold up the others.
+- **Leaves big files alone:** files over 300 MB (`max_read_mb` in the config), like games, disk images and big
+  archives, are listed by name and size under *Large files (not read)* without being opened or read.
 
 ## Privacy
 - The app only listens on `127.0.0.1`. API calls need a custom header, and requests carrying a foreign

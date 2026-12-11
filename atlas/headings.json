@@ -1,5 +1,5 @@
 {
- "version": 3,
+ "version": 4,
  "groups": [
   {
    "id": "study",
@@ -1337,6 +1337,18 @@
      "broad": [
       "archive"
      ]
+    },
+    {
+     "id": "other.large",
+     "name": "Large files (not read)",
+     "description": "Files too big to read quickly, such as games, disk images and big archives. Listed by name and size only.",
+     "includes": [
+      "game downloads",
+      "disk images",
+      "large archives and videos"
+     ],
+     "excludes": [],
+     "broad": []
     },
     {
      "id": "other.unknown",
