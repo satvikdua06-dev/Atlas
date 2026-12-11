@@ -1,0 +1,332 @@
+"""What the app shows for the general organiser (tree, smart views, details) and the owner's corrections.
+
+Used by Engine (engine.py) under its lock; every change bumps the index version so the views refresh.
+"""
+import json
+import time
+from collections import Counter, defaultdict
+
+from . import db, headings, learning, links, organise, topics
+
+SMART = [("needs-review", "Needs review"), ("recent", "Recently downloaded"), ("duplicates", "Duplicates"),
+         ("versions", "Versions"), ("handwritten", "Handwritten notes"), ("logos", "All logos"),
+         ("ai-generated", "AI-generated")]
+
+
+def _slim(i, copies, note=None):
+    d = {"id": i["id"], "name": i["name"], "ext": i["ext"], "cat": i["category"], "conf": i["place_conf"],
+         "anchor": bool(i["is_anchor"]), "ocr": bool(i["needs_ocr"]), "copies": copies.get(i["id"], 0),
+         "kind_id": i["kind_id"]}
+    if note:
+        d["note"] = note
+    return d
+
+
+def _mk(key, label, kind, items=None, children=None, **meta):
+    n = {"key": key, "label": label, "kind": kind, "items": items or [], "children": children or [], **meta}
+    n["count"] = len({i["id"] for i in _all_items(n)})
+    return n
+
+
+def _all_items(n):
+    yield from n["items"]
+    for c in n["children"]:
+        yield from _all_items(c)
+
+
+def _items(con):
+    return [dict(r) for r in con.execute(
+        "SELECT id, name, ext, kind, category, node_id, dup_of, is_anchor, needs_ocr, place_conf, kind_id, mtime "
+        "FROM items ORDER BY name COLLATE NOCASE")]
+
+
+def smart_items(con, key):
+    """Item ids for a smart view, newest/most relevant first."""
+    q = {
+        "needs-review": "SELECT DISTINCT item_id FROM labels WHERE value='needs-review'",
+        "recent": "SELECT id FROM items WHERE dup_of IS NULL ORDER BY mtime DESC LIMIT 60",
+        "duplicates": "SELECT DISTINCT dup_of FROM items WHERE dup_of IS NOT NULL",
+        "versions": "SELECT a FROM edges WHERE kind='version' UNION SELECT b FROM edges WHERE kind='version'",
+        "handwritten": "SELECT DISTINCT item_id FROM labels WHERE value='handwritten'",
+        "logos": "SELECT id FROM items WHERE kind_id='images.logos' AND dup_of IS NULL",
+        "ai-generated": "SELECT DISTINCT item_id FROM labels WHERE value='ai-generated'",
+    }.get(key)
+    return [r[0] for r in con.execute(q)] if q else []
+
+
+def open_suggestions(con):
+    out = []
+    for r in con.execute("SELECT id, payload FROM suggestions WHERE status='open' ORDER BY id"):
+        p = json.loads(r[1])
+        names = [x[0] for x in con.execute(
+            f"SELECT name FROM items WHERE id IN ({','.join('?' * len(p['items']))}) LIMIT 8", p["items"])]
+        out.append({"id": r[0], "name": p["name"], "count": len(p["items"]), "reason": p.get("reason", ""),
+                    "sample": names})
+    return out
+
+
+def tree(eng):
+    con = eng.con
+    items = _items(con)
+    by_id = {i["id"]: i for i in items}
+    copies = Counter(i["dup_of"] for i in items if i["dup_of"])
+    live = [i for i in items if not i["dup_of"]]
+    by_node, by_kind = defaultdict(list), defaultdict(list)
+    for i in live:
+        if i["node_id"]:
+            by_node[i["node_id"]].append(i)
+    for r in con.execute("SELECT item_id, node_id FROM item_topics"):
+        if r[0] in by_id and not by_id[r[0]]["dup_of"]:
+            by_node[r[1]].append(by_id[r[0]])
+    hs = headings.load(con)
+    hmap = {h["id"]: h for h in hs}
+    for i in live:
+        h = hmap.get(i["kind_id"] or headings.UNKNOWN)
+        if h is None or h["hidden"]:
+            note = f"its heading '{h['name']}' is hidden" if h else None
+            by_kind[headings.UNKNOWN].append(_slim(i, copies, note))
+        else:
+            by_kind[h["id"]].append(_slim(i, copies))
+    nodes = eng._nodes
+
+    def files(nid):
+        seen, out = set(), []
+        for i in by_node.get(nid, []):
+            if i["id"] not in seen:
+                seen.add(i["id"])
+                out.append(_slim(i, copies))
+        return out
+
+    def topic_node(t):
+        return _mk(f"n{t['id']}", t["name"], "topic", files(t["id"]))
+
+    subj_nodes = []
+    for s in sorted((n for n in nodes.values() if n["kind"] == "subject"), key=lambda n: n["name"]):
+        units = sorted((n for n in nodes.values() if n["kind"] == "unit" and n["parent"] == s["id"]), key=lambda n: n["num"])
+        kids = [_mk(f"n{u['id']}", f"Unit {u['num']} · {u['name']}", "unit", files(u["id"]), topics=u["topics"])
+                for u in units]
+        kids += [_mk(f"n{c['id']}", c["name"], "cluster", files(c["id"]))
+                 for c in sorted((n for n in nodes.values() if n["kind"] == "cluster" and n["parent"] == s["id"]),
+                                 key=lambda n: n["name"])]
+        kids += [topic_node(t) for t in sorted((n for n in nodes.values() if n["kind"] == "topic" and n["parent"] == s["id"]),
+                                               key=lambda n: n["name"].lower())]
+        its = sorted(files(s["id"]), key=lambda x: (not x["anchor"], x["name"].lower()))
+        subj_nodes.append(_mk(f"n{s['id']}", s["name"] + (f" ({s['code']})" if s["code"] else ""), "subject", its, kids,
+                              aliases=s["aliases"]))
+    topic_kids = []
+    if subj_nodes:
+        topic_kids.append(_mk("courses", "Courses", "section", children=subj_nodes))
+    topic_kids += [topic_node(t) for t in sorted((n for n in nodes.values() if n["kind"] == "topic" and not n["parent"]),
+                                                 key=lambda n: n["name"].lower())]
+    groups, order = defaultdict(list), []
+    for h in hs:
+        if h["group"] not in order:
+            order.append(h["group"])
+        if not h["hidden"]:
+            groups[h["group"]].append(_mk(f"h-{h['id']}", h["name"], "heading", by_kind.get(h["id"], []), hid=h["id"],
+                                          description=h["description"]))
+    gname = {h["group"]: h["group_name"] for h in hs}
+    cat_kids = [_mk(f"g-{g}", gname[g], "group", children=groups[g]) for g in order if groups[g]]
+    sugg = open_suggestions(con)
+    smart_kids = []
+    for key, label in SMART:
+        ids = smart_items(con, key)
+        its = [_slim(by_id[i], copies) for i in ids if i in by_id]
+        extra = {"suggestions": len(sugg)} if key == "needs-review" else {}
+        node = _mk(f"s-{key}", label, "smart", its, **extra)
+        if key == "needs-review":
+            node["count"] += len(sugg)
+        smart_kids.append(node)
+    return [_mk("topics", "Topics", "section", children=topic_kids),
+            _mk("categories", "Categories", "section", children=cat_kids),
+            _mk("smart", "Smart views", "section", children=smart_kids)]
+
+
+def smart(eng, key):
+    con = eng.con
+    rows = {r["id"]: dict(r) for r in con.execute("SELECT id, name, ext, category, kind_id, kind_reason, rel FROM items")}
+    out = {"items": [rows[i] for i in smart_items(con, key) if i in rows]}
+    if key == "needs-review":
+        out["suggestions"] = open_suggestions(con)
+    return out
+
+
+def item_extra(eng, r):
+    """Category, topics, labels, description and connections for the details panel."""
+    con = eng.con
+    hmap = headings.by_id(con)
+    h = hmap.get(r.get("kind_id") or "")
+    cat = {"id": r.get("kind_id"), "name": h["name"] if h else "Unknown files", "group": h["group_name"] if h else "",
+           "source": r.get("kind_source"), "reason": r.get("kind_reason")}
+    tps = [{"id": t[0], "name": t[1], "source": t[2], "reason": t[3]} for t in con.execute(
+        "SELECT n.id, n.name, m.source, m.reason FROM item_topics m JOIN nodes n ON n.id=m.node_id "
+        "WHERE m.item_id=? ORDER BY n.name", (r["id"],))]
+    labs = defaultdict(list)
+    for d, v in con.execute("SELECT dim, value FROM labels WHERE item_id=? ORDER BY dim, value", (r["id"],)):
+        labs[d].append(v)
+    return {"category": cat, "topics": tps, "labels": dict(labs), "description": r.get("description"),
+            "connections": links.connections(con, r["id"])}
+
+
+def _changed(con, before):
+    now = dict(con.execute("SELECT id, kind_id FROM items").fetchall())
+    return [i for i, k in now.items() if before.get(i) != k]
+
+
+def set_category(eng, item_id, kind_id, remember=False, rule=None):
+    con = eng.con
+    before = dict(con.execute("SELECT id, kind_id FROM items").fetchall())
+    organise.set_category(con, item_id, kind_id, remember=remember)
+    saved, proposal = None, None
+    if rule is True:
+        proposal = learning.suggest_rule(con, item_id, "category", kind_id)
+    elif isinstance(rule, dict):
+        saved = save_rule(eng, {**rule, "target_type": "category", "target": kind_id}, reapply=False)
+    organise.apply_categories(con)
+    db.bump_version(con)
+    return {"moved": [i for i in _changed(con, before) if i != item_id], "rule": proposal, "saved_rule": saved}
+
+
+def set_topics(eng, item_id, add, remove, remember=False, rule=None):
+    con = eng.con
+    added = topics.set_topics(con, item_id, add=add, remove=remove, remember=remember)
+    proposal = learning.suggest_rule(con, item_id, "topic", added[0]) if rule is True and added else None
+    topics.apply_topic_rules_and_examples(con)
+    topics.build_topics(con)
+    db.bump_version(con)
+    return {"added": added, "rule": proposal}
+
+
+def save_rule(eng, rule, reapply=True):
+    con = eng.con
+    field = rule["field"]
+    basis = rule.get("basis") or learning.rule_basis(field)
+    rid = con.execute("INSERT INTO rules(target_type, target, field, op, value, basis, enabled, created) "
+                      "VALUES(?,?,?,?,?,?,1,?)", (rule["target_type"], str(rule["target"]), field, rule.get("op", "contains"),
+                                                  rule["value"], basis, time.time())).lastrowid
+    con.commit()
+    if reapply:
+        _reapply(con)
+    return rid
+
+
+def _reapply(con):
+    organise.apply_categories(con)
+    topics.apply_topic_rules_and_examples(con)
+    db.bump_version(con)
+
+
+def rules(eng, body=None):
+    con = eng.con
+    if body:
+        act, r = body.get("action"), body.get("rule") or {}
+        if act == "create":
+            return {"id": save_rule(eng, r)}
+        if act == "update":
+            con.execute("UPDATE rules SET field=?, op=?, value=?, target=?, enabled=? WHERE id=?",
+                        (r["field"], r["op"], r["value"], str(r["target"]), int(r.get("enabled", 1)), r["id"]))
+        elif act == "toggle":
+            con.execute("UPDATE rules SET enabled=1-enabled WHERE id=?", (body["id"],))
+        elif act == "delete":
+            con.execute("DELETE FROM rules WHERE id=?", (body["id"],))
+        con.commit()
+        _reapply(con)
+        return {"ok": True}
+    items = [dict(r) for r in con.execute("SELECT * FROM items WHERE dup_of IS NULL")]
+    hmap = headings.by_id(con)
+    tnames = dict(con.execute("SELECT id, name FROM nodes WHERE kind='topic'").fetchall())
+    out = []
+    for r in con.execute("SELECT * FROM rules ORDER BY id"):
+        r = dict(r)
+        r["count"] = sum(1 for i in items if learning.match_rule(r, i))
+        r["text"] = learning.describe_rule(r)
+        r["target_name"] = (hmap.get(r["target"], {}).get("name") if r["target_type"] == "category"
+                            else tnames.get(int(r["target"]) if str(r["target"]).isdigit() else -1, "?"))
+        out.append(r)
+    return {"rules": out}
+
+
+def headings_api(eng, body=None):
+    con = eng.con
+    if body:
+        act = body.get("action")
+        if act == "rename":
+            headings.set_override(con, body["id"], name=body["name"])
+        elif act in ("hide", "show"):
+            headings.set_override(con, body["id"], hidden=act == "hide")
+        elif act == "describe":
+            headings.set_override(con, body["id"], description=body["description"])
+        elif act == "add":
+            hid = headings.add_heading(con, body["group"], body["name"], body.get("description", ""))
+            db.bump_version(con)
+            return {"id": hid}
+        db.bump_version(con)
+        return {"ok": True}
+    return {"headings": headings.load(con)}
+
+
+def suggestion(eng, sid, action, name=None):
+    con = eng.con
+    if action == "accept":
+        node = topics.accept_suggestion(con, sid, name=name)
+        topics.attach_topics(con)
+        db.bump_version(con)
+        return {"topic": node}
+    topics.dismiss_suggestion(con, sid)
+    db.bump_version(con)
+    return {"ok": True}
+
+
+def conflict(eng, item_id, action):
+    """Needs-review conflict: keep the content's category, or follow the name rule from now on."""
+    con = eng.con
+    it = dict(con.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone())
+    if action == "keep":
+        organise.set_category(con, item_id, it["kind_id"])
+    else:
+        for r in con.execute("SELECT * FROM rules WHERE enabled=1 AND target_type='category' AND basis='name'"):
+            if learning.match_rule(dict(r), it):
+                con.execute("UPDATE rules SET basis='name-strict' WHERE id=?", (r["id"],))
+                organise.set_category(con, item_id, r["target"])
+                break
+    organise.apply_categories(con)
+    db.bump_version(con)
+    return {"ok": True}
+
+
+def graph_organised(eng):
+    """Network of topics and category groups: files sit with their first topic (else their category group)
+    and have a line to every other topic and to their category group."""
+    con = eng.con
+    hs = headings.by_id(con)
+    nodes, present, links_out = [], set(), []
+
+    def add(nid, label, kind, parent, group, **extra):
+        nodes.append({"id": nid, "label": label, "kind": kind, "parent": parent, "group": group, **extra})
+        present.add(nid)
+
+    tps = {r[0]: r[1] for r in con.execute("SELECT id, name FROM nodes WHERE kind='topic'")}
+    for tid, name in tps.items():
+        add(f"t{tid}", name, "subject", None, f"t{tid}", short=name[:10])
+    groups = {h["group"]: h["group_name"] for h in hs.values()}
+    for g, name in groups.items():
+        add(f"g-{g}", name, "hub", None, f"g-{g}")
+    member = defaultdict(list)
+    for r in con.execute("SELECT item_id, node_id FROM item_topics"):
+        if r[1] in tps:
+            member[r[0]].append(r[1])
+    for i in con.execute("SELECT id, name, ext, kind_id, kind, is_anchor FROM items WHERE dup_of IS NULL"):
+        g = hs.get(i["kind_id"] or "", {}).get("group", "other")
+        ts = member.get(i["id"], [])
+        home = f"t{ts[0]}" if ts else f"g-{g}"
+        add(f"i{i['id']}", i["name"], "file", home, home, ext=i["ext"], bundle=i["kind"] == "bundle",
+            anchor=bool(i["is_anchor"]))
+        for t in ts[1:]:
+            links_out.append({"s": f"i{i['id']}", "t": f"t{t}", "kind": "topic", "reason": "also in this topic"})
+        if ts:
+            links_out.append({"s": f"i{i['id']}", "t": f"g-{g}", "kind": "category", "reason": "its category group"})
+    for r in con.execute("SELECT a, b, kind, reason FROM edges"):
+        a, b = f"i{r['a']}", f"i{r['b']}"
+        if a in present and b in present:
+            links_out.append({"s": a, "t": b, "kind": r["kind"], "reason": r["reason"] or r["kind"]})
+    return {"nodes": nodes, "links": links_out, "bridges": []}

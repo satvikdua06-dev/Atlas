@@ -1,0 +1,161 @@
+import json
+import socket
+import threading
+import urllib.request
+
+import pytest
+
+from atlas import config, db, headings, models, topics
+
+
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+@pytest.fixture
+def api(tmp_path, monkeypatch, add_item):
+    monkeypatch.setattr(models, "ensure_loaded", lambda cfg, log: None)
+    cfg = config.load()
+    cfg.update(db_path=str(tmp_path / "a.db"), port=free_port(), watch_minutes=0, root=str(tmp_path))
+    con = db.connect(cfg["db_path"])
+    ids = {}
+    ids["logo"] = add_item(con, name="ChatGPT Image.png", category="image", kind_id="images.logos", kind_source="kind",
+                           auto_kind="images.logos", description="Red ONGC logo", vec=db.to_blob([1, 0, 0]))
+    ids["prop"] = add_item(con, name="ONGC_proposal.pdf", kind_id="work.reports", kind_source="kind",
+                           auto_kind="work.reports", vec=db.to_blob([0, 1, 0]))
+    ids["badge"] = add_item(con, name="badge.png", category="image", kind_id="images.other", kind_source="kind",
+                            auto_kind="images.other", vec=db.to_blob([0.98, 0.15, 0]))
+    ids["img"] = add_item(con, name="IMG_001.jpg", category="image", kind_id="images.logos", kind_source="kind",
+                          auto_kind="images.logos", description="ONGC logo")
+    ids["meme"] = add_item(con, name="funny.png", category="image", kind_id="images.memes", kind_source="kind",
+                           auto_kind="images.memes")
+    t = topics.get_or_create_topic(con, "ONGC")
+    for k in ("logo", "prop"):
+        con.execute("INSERT INTO item_topics VALUES(?, ?, 'entity', 'about ONGC')", (ids[k], t))
+    con.execute("INSERT INTO labels VALUES(?, 'origin', 'ai-generated', 'auto')", (ids["logo"],))
+    con.commit()
+    ids["topic"] = t
+    from atlas.server import make_server
+    server, url = make_server(cfg, lambda m: None)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def call(path, body=None):
+        req = urllib.request.Request(url.rstrip("/") + path, headers={"X-Atlas": "1", "Content-Type": "application/json"},
+                                     data=json.dumps(body).encode() if body is not None else None,
+                                     method="POST" if body is not None else "GET")
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.loads(r.read())
+    yield call, ids, con
+    server.shutdown()
+
+
+def find(nodes, key):
+    for n in nodes:
+        if n["key"] == key:
+            return n
+        got = find(n.get("children", []), key)
+        if got:
+            return got
+
+
+def ids_in(node):
+    return {i["id"] for i in node["items"]}
+
+
+def test_file_listed_under_category_and_topic(api):
+    call, ids, _ = api
+    tree = call("/api/tree")
+    assert [s["key"] for s in tree] == ["topics", "categories", "smart"]
+    assert ids["logo"] in ids_in(find(tree, f"n{ids['topic']}"))
+    assert ids["logo"] in ids_in(find(tree, "h-images.logos"))
+    assert find(tree, "h-media.music")["count"] == 0
+    assert find(tree, "g-images")["count"] == 4
+
+
+def test_smart_views(api):
+    call, ids, _ = api
+    assert {i["id"] for i in call("/api/smart?key=ai-generated")["items"]} == {ids["logo"]}
+    assert {i["id"] for i in call("/api/smart?key=logos")["items"]} == {ids["logo"], ids["img"]}
+
+
+def test_item_details(api):
+    call, ids, _ = api
+    d = call(f"/api/item?id={ids['logo']}")
+    assert d["category"]["id"] == "images.logos" and d["category"]["name"] == "Logos & brand assets"
+    assert [t["name"] for t in d["topics"]] == ["ONGC"] and d["labels"]["origin"] == ["ai-generated"]
+    assert "connections" in d and d["description"] == "Red ONGC logo"
+
+
+def test_category_remember_moves_lookalikes(api):
+    call, ids, con = api
+    prev = call("/api/preview", {"item": ids["logo"], "target_type": "category", "target": "images.logos"})
+    assert [i["id"] for i in prev["items"]] == [ids["badge"]]
+    out = call("/api/category", {"item": ids["logo"], "kind_id": "images.logos", "remember": True})
+    assert ids["badge"] in out["moved"]
+    assert con.execute("SELECT kind_id, kind_source FROM items WHERE id=?", (ids["badge"],)).fetchone()[:] == \
+        ("images.logos", "example")
+
+
+def test_rule_proposal_then_save(api):
+    call, ids, con = api
+    out = call("/api/category", {"item": ids["meme"], "kind_id": "images.photos", "remember": False, "rule": True})
+    assert out["rule"]["target"] == "images.photos" and out["saved_rule"] is None
+    rule = {"target_type": "category", "target": "images.photos", "field": "name", "op": "starts_with", "value": "IMG"}
+    call("/api/rules", {"action": "create", "rule": rule})
+    rules = call("/api/rules")["rules"]
+    assert len(rules) == 1 and rules[0]["basis"] == "name" and rules[0]["count"] == 1
+
+
+def test_conflict_follow_makes_rule_strict(api):
+    call, ids, con = api
+    call("/api/rules", {"action": "create", "rule": {"target_type": "category", "target": "images.photos",
+                                                     "field": "name", "op": "starts_with", "value": "IMG"}})
+    assert call(f"/api/item?id={ids['img']}")["category"]["id"] == "images.logos"
+    review = call("/api/smart?key=needs-review")
+    assert ids["img"] in {i["id"] for i in review["items"]}
+    call("/api/conflict", {"item": ids["img"], "action": "follow"})
+    assert call(f"/api/item?id={ids['img']}")["category"]["id"] == "images.photos"
+    assert con.execute("SELECT basis FROM rules").fetchone()[0] == "name-strict"
+
+
+def test_topics_add_remove(api):
+    call, ids, con = api
+    call("/api/topics", {"item": ids["meme"], "add": ["Goa trip"], "remove": [], "remember": False})
+    call("/api/topics", {"item": ids["logo"], "add": [], "remove": [ids["topic"]], "remember": False})
+    d = call(f"/api/item?id={ids['meme']}")
+    assert [t["name"] for t in d["topics"]] == ["Goa trip"]
+    assert call(f"/api/item?id={ids['logo']}")["topics"] == []
+
+
+def test_headings_rename_hide_add(api):
+    call, ids, con = api
+    call("/api/headings", {"action": "rename", "id": "images.logos", "name": "Logos"})
+    call("/api/headings", {"action": "hide", "id": "images.memes"})
+    hid = call("/api/headings", {"action": "add", "group": "images", "name": "Car photos", "description": "Cars"})["id"]
+    hs = {h["id"]: h for h in call("/api/headings")["headings"]}
+    assert hs["images.logos"]["name"] == "Logos" and hs["images.memes"]["hidden"] and hid in hs
+    tree = call("/api/tree")
+    assert find(tree, "h-images.memes") is None
+    unk = find(tree, "h-other.unknown")
+    assert ids["meme"] in ids_in(unk) and any("hidden" in (i.get("note") or "") for i in unk["items"])
+
+
+def test_suggestion_accept(api):
+    call, ids, con = api
+    topics.add_cluster_suggestions(con, [("Badges", [ids["badge"], ids["meme"]])])
+    sid = call("/api/smart?key=needs-review")["suggestions"][0]["id"]
+    call("/api/suggestion", {"id": sid, "action": "accept", "name": "Badges"})
+    assert "Badges" in [t["name"] for t in call(f"/api/item?id={ids['badge']}")["topics"]]
+
+
+def test_search_finds_image_by_caption(api):
+    call, ids, con = api
+    from atlas.indexer import rebuild_item_fts
+    rebuild_item_fts(con)
+    db.bump_version(con)
+    res = call("/api/search?q=ONGC%20logo")["results"]
+    assert res and res[0]["id"] in (ids["logo"], ids["img"])

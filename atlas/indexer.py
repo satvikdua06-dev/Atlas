@@ -205,8 +205,17 @@ def rebuild_item_fts(con):
             node_id = n["parent"]
         return " ".join(out)
 
-    rows = con.execute("SELECT id, name, rel, node_id FROM items").fetchall()
+    from . import headings
+    hnames = {h["id"]: f"{h['name']} {h['group_name']}" for h in headings.load(con)}
+    extra = defaultdict(list)
+    for item_id, value in con.execute("SELECT item_id, value FROM labels WHERE dim IN ('origin', 'characteristic')"):
+        extra[item_id].append(value.replace("-", " "))
+    for item_id, name in con.execute("SELECT m.item_id, n.name FROM item_topics m JOIN nodes n ON n.id=m.node_id"):
+        extra[item_id].append(name)
+    rows = con.execute("SELECT id, name, rel, node_id, description, main_subject, kind_id FROM items").fetchall()
     con.executemany("INSERT INTO items_fts(rowid, name, keys, rel) VALUES(?,?,?,?)",
-                    [(r["id"], r["name"], " ".join(name_tokens(r["name"])) + " " + place_words(r["node_id"]),
+                    [(r["id"], r["name"], " ".join([" ".join(name_tokens(r["name"])), place_words(r["node_id"]),
+                                                    r["description"] or "", r["main_subject"] or "",
+                                                    hnames.get(r["kind_id"] or "", ""), " ".join(extra[r["id"]])]),
                       r["rel"]) for r in rows])
     con.commit()

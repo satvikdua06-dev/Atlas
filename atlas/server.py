@@ -33,7 +33,8 @@ def make_server(cfg, log, initial_scan=False):
     eng = Engine(cfg)
     port = cfg["port"]
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
-    state = {"busy": False, "log": [], "last": None, "ocr": False, "stop_ocr": False}
+    state = {"busy": False, "log": [], "last": None, "ocr": False, "stop_ocr": False, "describing": False,
+             "stop_describe": False}
     job_lock = threading.Lock()
 
     def plog(msg):
@@ -44,9 +45,10 @@ def make_server(cfg, log, initial_scan=False):
     from .models import ensure_loaded
     threading.Thread(target=ensure_loaded, args=(cfg, plog), daemon=True).start()
 
-    def run_job(force_structure=False, ocr=None):
-        """Index (+ structure). ocr=True: also read all pending handwriting; None: only if auto_ocr and the
-        index found new scanned files."""
+    def run_job(force_structure=False, ocr=None, describe_images=None):
+        """Index (+ structure) and organise. ocr=True: also read all pending handwriting; None: only if auto_ocr
+        and the index found new scanned files. describe_images=True: describe all waiting images; None: only if
+        auto_ocr and some are waiting."""
         if not job_lock.acquire(blocking=False):
             return False
 
@@ -54,6 +56,8 @@ def make_server(cfg, log, initial_scan=False):
             from .indexer import index
             from .ocr import pending, run_ocr
             from .structure import build
+            from .organise import organise
+            from . import describe
             state["busy"] = True
             try:
                 con = db.connect(cfg["db_path"])
@@ -61,14 +65,24 @@ def make_server(cfg, log, initial_scan=False):
                 changed = index(cfg, con, plog)
                 if changed or force_structure:
                     build(cfg, con, plog)
+                organise(cfg, con, plog)
                 new_scans = {r["id"] for r in pending(con, cfg)} - before
                 if ocr or (ocr is None and cfg.get("auto_ocr") and new_scans):
                     state["ocr"], state["stop_ocr"] = True, False
                     try:
                         if run_ocr(cfg, con, plog, stop=lambda: state["stop_ocr"]):
                             build(cfg, con, plog)
+                            organise(cfg, con, plog)
                     finally:
                         state["ocr"] = False
+                waiting = describe.pending(con)
+                if waiting and (describe_images or (describe_images is None and cfg.get("auto_ocr"))):
+                    state["describing"], state["stop_describe"] = True, False
+                    try:
+                        if describe.run_describe(cfg, con, plog, stop=lambda: state["stop_describe"]):
+                            organise(cfg, con, plog)
+                    finally:
+                        state["describing"] = False
                 con.close()
             except Exception as e:  # keep the server alive
                 plog(f"Error during indexing: {type(e).__name__}: {e}")
@@ -129,11 +143,18 @@ def make_server(cfg, log, initial_scan=False):
                     return self._send(200, (WEB / fname).read_bytes(), ctype)
                 if u.path == "/api/status":
                     return self._send(200, {**eng.stats(), "busy": state["busy"], "log": state["log"][-40:],
-                                            "last": state["last"], "ocr_running": state["ocr"]})
+                                            "last": state["last"], "ocr_running": state["ocr"],
+                                            "describing": state["describing"]})
                 if u.path == "/api/search":
                     return self._send(200, eng.search(qs.get("q", ""), limit=int(qs.get("limit", 40))))
                 if u.path == "/api/tree":
                     return self._send(200, eng.tree())
+                if u.path == "/api/smart":
+                    return self._send(200, eng.smart(qs.get("key", "")))
+                if u.path == "/api/rules":
+                    return self._send(200, eng.organiser("rules"))
+                if u.path == "/api/headings":
+                    return self._send(200, eng.organiser("headings_api"))
                 if u.path == "/api/graph":
                     return self._send(200, eng.graph(qs.get("scope", "courses")))
                 if u.path == "/api/item":
@@ -174,6 +195,31 @@ def make_server(cfg, log, initial_scan=False):
                         state["stop_ocr"] = True
                         return self._send(200, {"stopping": True})
                     return self._send(200, {"started": run_job(ocr=True)})
+                if u.path == "/api/category":
+                    return self._send(200, eng.organiser("set_category", int(body["item"]), body["kind_id"],
+                                                         remember=bool(body.get("remember")), rule=body.get("rule")))
+                if u.path == "/api/topics":
+                    return self._send(200, eng.organiser("set_topics", int(body["item"]), body.get("add") or [],
+                                                         [int(x) for x in body.get("remove") or []],
+                                                         remember=bool(body.get("remember")), rule=body.get("rule")))
+                if u.path == "/api/preview":
+                    from .learning import preview
+                    with eng.lock:
+                        return self._send(200, {"items": preview(eng.con, int(body["item"]), body["target_type"],
+                                                                 str(body["target"]))})
+                if u.path == "/api/rules":
+                    return self._send(200, eng.organiser("rules", body))
+                if u.path == "/api/headings":
+                    return self._send(200, eng.organiser("headings_api", body))
+                if u.path == "/api/suggestion":
+                    return self._send(200, eng.organiser("suggestion", int(body["id"]), body["action"], body.get("name")))
+                if u.path == "/api/conflict":
+                    return self._send(200, eng.organiser("conflict", int(body["item"]), body["action"]))
+                if u.path == "/api/describe":
+                    if body.get("stop"):
+                        state["stop_describe"] = True
+                        return self._send(200, {"stopping": True})
+                    return self._send(200, {"started": run_job(describe_images=True)})
                 if u.path == "/api/reindex":
                     started = run_job(force_structure=bool(body.get("structure")))
                     return self._send(200, {"started": started})

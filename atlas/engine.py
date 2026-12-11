@@ -9,7 +9,7 @@ from collections import Counter, defaultdict
 
 import numpy as np
 
-from . import db
+from . import db, views
 from .llm import LLM, LLMError
 from .structure import section_in_name
 from .textutil import STOP, squash, units_in, words
@@ -351,75 +351,27 @@ class Engine:
     def tree(self):
         with self.lock:
             self.refresh()
-            items = self._items()
-            copies = Counter(i["dup_of"] for i in items if i["dup_of"])
-            by_node = defaultdict(list)
-            loose = defaultdict(list)
+            return views.tree(self)
 
-            def slim(i):
-                return {"id": i["id"], "name": i["name"], "ext": i["ext"], "cat": i["category"],
-                        "conf": i["place_conf"], "anchor": bool(i["is_anchor"]), "ocr": bool(i["needs_ocr"]),
-                        "copies": copies.get(i["id"], 0)}
+    def smart(self, key):
+        with self.lock:
+            return views.smart(self, key)
 
-            for i in items:
-                if i["dup_of"]:
-                    continue
-                if i["node_id"]:
-                    by_node[i["node_id"]].append(slim(i))
-                else:
-                    loose[(i["kind"], i["category"])].append(slim(i))
-
-            def count(n):
-                return len(n["items"]) + sum(count(c) for c in n["children"])
-
-            def mk(key, label, kind, items=None, children=None, meta=None):
-                n = {"key": key, "label": label, "kind": kind, "items": items or [], "children": children or []}
-                if meta:
-                    n.update(meta)
-                n["count"] = count(n)
-                return n
-
-            subjects = sorted((n for n in self._nodes.values() if n["kind"] == "subject"), key=lambda n: n["name"])
-            subj_nodes = []
-            for s in subjects:
-                units = sorted((n for n in self._nodes.values() if n["kind"] == "unit" and n["parent"] == s["id"]),
-                               key=lambda n: n["num"])
-                kids = [mk(f"n{u['id']}", f"Unit {u['num']} · {u['name']}", "unit", by_node.get(u["id"]),
-                           meta={"topics": u["topics"]}) for u in units]
-                kids += [mk(f"n{c['id']}", c["name"], "cluster", by_node.get(c["id"]))
-                         for c in sorted((n for n in self._nodes.values()
-                                          if n["kind"] == "cluster" and n["parent"] == s["id"]), key=lambda n: n["name"])]
-                its = sorted(by_node.get(s["id"], []), key=lambda x: (not x["anchor"], x["name"].lower()))
-                label = s["name"] + (f" ({s['code']})" if s["code"] else "")
-                subj_nodes.append(mk(f"n{s['id']}", label, "subject", its, kids, meta={"aliases": s["aliases"]}))
-            clusters = sorted((n for n in self._nodes.values() if n["kind"] == "cluster" and not n["parent"]),
-                              key=lambda n: n["name"])
-            cl_nodes = [mk(f"n{c['id']}", c["name"], "cluster", by_node.get(c["id"])) for c in clusters]
-
-            sections = []
-            if subj_nodes:
-                sections.append(mk("courses", "Courses (from CIFs)", "section", children=subj_nodes))
-            if cl_nodes:
-                sections.append(mk("topics", "Topics (auto-grouped)", "section", children=cl_nodes))
-            pers = sorted((n for n in self._nodes.values() if n["kind"] == "personal"), key=lambda n: n["name"])
-            if pers:
-                sections.append(mk("personal", "Personal documents", "section",
-                                   children=[mk(f"n{p['id']}", p["name"], "cluster", by_node.get(p["id"])) for p in pers]))
-            for cat, label in BUNDLE_SECTIONS:
-                its = loose.get(("bundle", cat))
-                if its:
-                    sections.append(mk(f"b-{cat}", label, "section", its))
-            for cat, label in FILE_SECTIONS:
-                its = loose.get(("file", cat))
-                if its:
-                    sections.append(mk(f"f-{cat}", label, "section", its))
-            return sections
+    def organiser(self, fn, *args, **kw):
+        """Run one of views' correction functions under the lock (they bump the version)."""
+        with self.lock:
+            out = getattr(views, fn)(self, *args, **kw)
+            self.refresh()
+            return out
 
     def graph(self, scope="courses"):
         """Hierarchy for the network view. Every node has a parent (None for hubs), so the browser can lay
-        it out as one 'solar system' per course. scope: courses | study (+ auto topics) | all (+ everything)."""
+        it out as one 'solar system' per course. scope: courses | study (+ auto topics) | all (+ everything)
+        | organised (topics and category groups)."""
         with self.lock:
             self.refresh()
+            if scope == "organised":
+                return views.graph_organised(self)
             items = [i for i in self._items() if not i["dup_of"]]
             nodes, present, item_course = [], {}, {}
 
@@ -508,6 +460,7 @@ class Engine:
             r.update({"place": self.place_label(r["node_id"]), "copies": copies, "versions": versions,
                       "related": related, "preview": preview, "units": units,
                       "exists": os.path.exists(r["path"])})
+            r.update(views.item_extra(self, r))
             return r
 
     def open(self, item_id, reveal=False):
@@ -545,4 +498,10 @@ class Engine:
                 "ocr_pages": __import__("atlas.ocr", fromlist=["pending_pages"]).pending_pages(c, self.cfg),
                 "ocr_done": q("SELECT COUNT(*) FROM items WHERE needs_ocr=2 AND dup_of IS NULL"),
                 "llm": self.llm_status(fresh=True),
+                "categorised": q("SELECT COUNT(*) FROM items WHERE kind_id IS NOT NULL"),
+                "unknown": q("SELECT COUNT(*) FROM items WHERE kind_id='other.unknown' AND dup_of IS NULL"),
+                "topics": q("SELECT COUNT(*) FROM nodes WHERE kind='topic'"),
+                "describe_pending": len(__import__("atlas.describe", fromlist=["pending"]).pending(c)),
+                "review_count": q("SELECT COUNT(DISTINCT item_id) FROM labels WHERE value='needs-review'")
+                                + q("SELECT COUNT(*) FROM suggestions WHERE status='open'"),
             }
