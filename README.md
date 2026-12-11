@@ -56,6 +56,15 @@ python run.py all          # index your Downloads, build the structure, open htt
 ```
 On Windows you can double-click `start.bat` instead; on macOS/Linux run `./start.sh`.
 
+### Desktop app
+File Atlas can also run in its own window instead of a browser tab:
+```bash
+python make_shortcut.py    # Windows: adds a "File Atlas" icon to the Desktop and Start menu
+python app.py              # or start it directly (any OS)
+```
+The app checks for new or changed files when it opens and every 10 minutes after that, and closing the window
+stops it. Its log is written to `data/atlas.log`.
+
 Other commands:
 ```bash
 python run.py index        # read new/changed files
@@ -100,7 +109,9 @@ atlas/
   engine.py     search, Ask AI, tree / graph / item APIs
   server.py     local web server
   models.py     keeps the models loaded in LM Studio
-web/            the browser app (no external libraries)
+web/            the user interface (no external libraries)
+app.py          desktop app: the same interface in a native window (pywebview)
+make_shortcut.py  app icon + Desktop / Start menu shortcuts (Windows)
 audit.py        placement audit
 ```
 

@@ -18,6 +18,18 @@ STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
 
 
 def serve(cfg, log, open_browser=True):
+    server, url = make_server(cfg, log)
+    log(f"File Atlas running at {url}  (local only - Ctrl+C to stop)")
+    if open_browser:
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+def make_server(cfg, log, initial_scan=False):
+    """Build the HTTP server (not started). initial_scan: pick up changes made since the last run right away."""
     eng = Engine(cfg)
     port = cfg["port"]
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
@@ -170,11 +182,6 @@ def serve(cfg, log, open_browser=True):
                 self._send(500, {"error": f"{type(e).__name__}: {e}"})
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    url = f"http://127.0.0.1:{port}/"
-    log(f"File Atlas running at {url}  (local only - Ctrl+C to stop)")
-    if open_browser:
-        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
+    if initial_scan:
+        threading.Timer(3.0, run_job).start()
+    return server, f"http://127.0.0.1:{port}/"
