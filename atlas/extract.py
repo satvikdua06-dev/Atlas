@@ -5,6 +5,8 @@ import os
 import re
 import zipfile
 
+from . import preflight
+
 try:
     import fitz  # PyMuPDF
 except ImportError:  # pragma: no cover
@@ -160,8 +162,11 @@ def extract(entry, cfg):
     try:
         if entry["kind"] == "bundle":
             return _bundle(entry)
-        if SECRET_NAMES.search(entry["name"]):
+        pre = preflight.check(path, entry["name"])
+        if pre == "protected":
             return [], {"note": "skipped (looks like a secret/credential file)"}
+        if pre == "incomplete":
+            return [], {"note": "incomplete download"}
         limit = cfg["max_text_chars"]
         if ext == ".pdf" and fitz:
             return _pdf(path, cfg)

@@ -7,7 +7,8 @@ from collections import defaultdict
 import numpy as np
 
 from . import db
-from .extract import SECRET_NAMES, chunk, extract
+from . import preflight
+from .extract import chunk, extract
 from .llm import LLM, LLMError
 from .scan import scan
 from .textutil import name_tokens, norm_stem
@@ -102,8 +103,8 @@ def index(cfg, con, progress=print, do_embed=True):
 def purge_secrets(con):
     """Make sure files that look like credentials keep no text in the index."""
     n = 0
-    for r in con.execute("SELECT id, name, rel, category FROM items WHERE kind='file' AND text_chars > 0").fetchall():
-        if SECRET_NAMES.search(r["name"]):
+    for r in con.execute("SELECT id, path, name, rel, category FROM items WHERE kind='file' AND text_chars > 0").fetchall():
+        if preflight.check(r["path"], r["name"]) == "protected":
             db.delete_item_content(con, r["id"])
             hdr = _header(dict(r))
             cid = con.execute("INSERT INTO chunks(item_id, seq, page, text) VALUES(?,0,0,?)", (r["id"], hdr)).lastrowid
