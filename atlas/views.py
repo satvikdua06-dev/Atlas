@@ -164,7 +164,8 @@ def item_extra(eng, r):
     labs = defaultdict(list)
     for d, v in con.execute("SELECT dim, value FROM labels WHERE item_id=? ORDER BY dim, value", (r["id"],)):
         labs[d].append(v)
-    return {"category": cat, "topics": tps, "labels": dict(labs), "description": r.get("description"),
+    return {"type": r.get("category"), "category": cat, "topics": tps, "labels": dict(labs),
+            "description": r.get("description"),
             "connections": links.connections(con, r["id"])}
 
 

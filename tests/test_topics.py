@@ -156,3 +156,12 @@ def test_everyday_words_make_no_topic(con, add_item):
         file(con, add_item, f"{s}2.pdf", s)
     topics.build_topics(con)
     assert not con.execute("SELECT 1 FROM nodes WHERE kind='topic'").fetchone()
+
+
+def test_recordings_make_no_topic(con, add_item):
+    pad(con, add_item)
+    for s in ("Recording", "sound effects"):
+        file(con, add_item, f"{s}1.mp3", s)
+        file(con, add_item, f"{s}2.mp3", s)
+    topics.build_topics(con)
+    assert not con.execute("SELECT 1 FROM nodes WHERE kind='topic'").fetchone()

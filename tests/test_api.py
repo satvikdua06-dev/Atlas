@@ -159,3 +159,10 @@ def test_search_finds_image_by_caption(api):
     db.bump_version(con)
     res = call("/api/search?q=ONGC%20logo")["results"]
     assert res and res[0]["id"] in (ids["logo"], ids["img"])
+
+
+def test_propose_rule_changes_nothing(api):
+    call, ids, con = api
+    out = call("/api/propose_rule", {"item": ids["meme"], "target_type": "category", "target": "images.photos"})
+    assert out["rule"]["target"] == "images.photos"
+    assert con.execute("SELECT kind_id FROM items WHERE id=?", (ids["meme"],)).fetchone()[0] == "images.memes"

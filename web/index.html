@@ -20,6 +20,8 @@
   <div class="status">
     <span id="ai-dot" class="dot"></span><span id="ai-label">…</span>
     <button id="ocr" class="ghost hidden" title="Read scanned / handwritten notes with the local vision model">Read handwriting</button>
+    <button id="describe" class="ghost hidden" title="Describe images with the local vision model">Describe images</button>
+    <button id="manage" class="ghost" title="Your rules and the list of headings">Rules &amp; headings</button>
     <button id="reindex" class="ghost" title="Look for new / changed files now">Re-index</button>
   </div>
 </header>
@@ -44,6 +46,7 @@
           <option value="courses">Courses</option>
           <option value="study">Courses + other topics</option>
           <option value="all">Everything</option>
+          <option value="organised">Topics &amp; categories</option>
         </select>
         <label title="Show dashed links between files with similar content"><input id="links" type="checkbox"> content links</label>
         <button id="fit" class="ghost">Fit all</button>
@@ -61,5 +64,6 @@
 <div id="log" class="log hidden"></div>
 <script src="/app.js"></script>
 <script src="/graph.js"></script>
+<script src="/organiser.js"></script>
 </body>
 </html>

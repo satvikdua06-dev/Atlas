@@ -22,7 +22,9 @@ GENERIC_WORDS = {"notes", "note", "report", "reports", "image", "images", "photo
                  "ecg", "report", "scan", "bank", "cheque", "web", "page", "website", "app", "application", "system",
                  "systems", "software", "design", "ui", "user", "interface", "event", "events", "song", "songs",
                  "music", "video", "videos", "cover", "meeting", "notice", "announcement", "schedule", "list",
-                 "document", "info", "information", "details", "overview", "introduction", "basics"}
+                 "document", "info", "information", "details", "overview", "introduction", "basics",
+                 "recording", "recordings", "sound", "sounds", "effect", "effects", "audio", "clip", "clips",
+                 "voice", "photo", "picture", "wallpaper", "background"}
 NOISE_SUFFIX = re.compile(r"(?i)\b(ltd|limited|inc|corp|corporation|pvt|private|co)\.?$")
 VERSION_TAIL = re.compile(r"(?i)([-_ .]*(v\d+|ver\d+|version\d*|final|draft|rev\d*|copy|updated|new|\(\d+\)))+$")
 MAX_TOPIC = 40

@@ -14,7 +14,8 @@ WEB = BASE / "web"
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/app.js": ("app.js", "application/javascript; charset=utf-8"),
           "/style.css": ("style.css", "text/css; charset=utf-8"),
-          "/graph.js": ("graph.js", "application/javascript; charset=utf-8")}
+          "/graph.js": ("graph.js", "application/javascript; charset=utf-8"),
+          "/organiser.js": ("organiser.js", "application/javascript; charset=utf-8")}
 
 
 def serve(cfg, log, open_browser=True):
@@ -202,6 +203,11 @@ def make_server(cfg, log, initial_scan=False):
                     return self._send(200, eng.organiser("set_topics", int(body["item"]), body.get("add") or [],
                                                          [int(x) for x in body.get("remove") or []],
                                                          remember=bool(body.get("remember")), rule=body.get("rule")))
+                if u.path == "/api/propose_rule":
+                    from .learning import suggest_rule
+                    with eng.lock:
+                        return self._send(200, {"rule": suggest_rule(eng.con, int(body["item"]), body["target_type"],
+                                                                     str(body["target"]))})
                 if u.path == "/api/preview":
                     from .learning import preview
                     with eng.lock:

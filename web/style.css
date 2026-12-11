@@ -112,3 +112,25 @@ input { font: inherit; color: var(--text); }
 .chip-btn i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
 .chip-btn.on { border-color: var(--accent); background: #22304a; }
 .legend-note { margin-left: auto; }
+
+/* organiser: categories, topics, corrections */
+.tnode.is-empty > .trow { opacity: .45; }
+.tnode.k-section > .trow .lbl { font-weight: 600; text-transform: uppercase; font-size: 11px; letter-spacing: .6px; color: var(--muted); }
+.org select, .org input, .teach select, .teach input:not([type=checkbox]) { width: 100%; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.chip.topic { display: inline-flex; align-items: center; gap: 4px; }
+.chip.topic button { background: none; border: 0; color: var(--muted); padding: 0 2px; }
+.chip.topic button:hover { color: var(--bad); }
+.teach { margin: 8px 0; padding: 10px; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--panel2); display: flex; flex-direction: column; gap: 6px; }
+.teach .prev { max-height: 140px; overflow: auto; padding-left: 18px; display: flex; flex-direction: column; }
+.teach .ruleform { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.teach .ruleform input, .teach .ruleform .muted { grid-column: 1 / -1; }
+.conflict { margin: 6px 0; padding: 8px; border-radius: 8px; border: 1px solid var(--warn); color: var(--warn); font-size: 12px; }
+.conflict .btn { margin-left: 6px; }
+.b.lab-origin { border-color: #5a4a8a; } .b.lab-status { border-color: var(--warn); color: var(--warn); }
+.sugg { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px 12px; margin: 6px 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+h3.sub { font-size: 13px; color: var(--muted); margin: 18px 0 6px; font-weight: 600; }
+table.rules { width: 100%; border-collapse: collapse; margin-bottom: 18px; }
+table.rules td, table.rules th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); font-size: 13px; }
+table.rules tr.off td { opacity: .5; }
+.hgroup { margin: 8px 0 14px; } .hgroup h4 { margin: 6px 0; }
+.hrow { display: flex; align-items: center; gap: 8px; padding: 3px 0; } .hrow span { flex: 1; } .hrow.off span { opacity: .45; text-decoration: line-through; }

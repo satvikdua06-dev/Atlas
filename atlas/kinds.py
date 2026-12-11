@@ -1,4 +1,6 @@
 """Which category heading a file falls under: fixed rules for unambiguous formats, the local model otherwise."""
+import re
+
 from . import headings
 from .scan import CODE_EXT
 
@@ -38,6 +40,8 @@ SCRIPT_EXT = CODE_EXT - CONFIG_EXT - {".html", ".htm"}   # saved web pages are d
 BUNDLE_KIND = {"code-project": "code.projects", "game-mod": "games.mods", "tool": "software.apps",
                "dataset": "code.datasets"}
 DATASET_BYTES = 1_000_000
+RULE_ONLY = {"study.syllabus"}       # found by the course-file detector or by name, never guessed by the model
+SYLLABUS_NAME = re.compile(r"(?i)(syllabus|course[ _-]?outline|(^|[^a-z])cif([^a-z]|$))")
 
 
 def rule_kind(item, preflight):
@@ -50,6 +54,8 @@ def rule_kind(item, preflight):
         return BUNDLE_KIND[item["category"]], f"folder detected as {item['category'].replace('-', ' ')}"
     if item.get("is_anchor"):
         return "study.syllabus", "defines a course's units"
+    if SYLLABUS_NAME.search(item.get("name") or ""):
+        return "study.syllabus", "named as a syllabus / course outline"
     ext = (item.get("ext") or "").lower()
     if ext in EXT_KIND:
         return EXT_KIND[ext], f"{ext} file"
@@ -95,7 +101,7 @@ def doc_description(con, item_id, limit=600):
 
 def model_kind(llm, con, item, description):
     """(heading_id, reason, main_subject) chosen by the local model from the allowed headings, or None."""
-    cands = headings.candidates(con, broad_of(item))
+    cands = [h for h in headings.candidates(con, broad_of(item)) if h["id"] not in RULE_ONLY]
     if not cands:
         return None
     ids = [h["id"] for h in cands]
@@ -121,8 +127,9 @@ def model_kind(llm, con, item, description):
 
 def set_auto_kind(con, item_id, kind_id, reason, subject=None):
     """Record the automatic pick; it becomes the category unless the owner, a rule or an example decided."""
-    con.execute("UPDATE items SET auto_kind=?, auto_reason=?, main_subject=COALESCE(NULLIF(?, ''), main_subject) "
-                "WHERE id=?", (kind_id, reason, subject or "", item_id))
+    con.execute("UPDATE items SET auto_kind=?, auto_reason=? WHERE id=?", (kind_id, reason, item_id))
+    if subject is not None:            # a model pick replaces the subject ('' clears it); fixed rules leave it
+        con.execute("UPDATE items SET main_subject=NULLIF(?, '') WHERE id=?", (subject, item_id))
     con.execute("UPDATE items SET kind_id=?, kind_source='kind', kind_reason=? WHERE id=? "
                 "AND COALESCE(kind_source, 'kind') NOT IN ('manual', 'rule', 'example')", (kind_id, reason, item_id))
 
@@ -162,10 +169,10 @@ def run_kinds(cfg, con, llm=None, progress=print, stop=lambda: False):
         if not got:
             mk = model_kind(llm, con, it, doc_description(con, it["id"]))
             if mk:
-                got, subject = (mk[0], mk[1]), mk[2]
+                got, subject = (mk[0], mk[1]), mk[2] or ""
         if not got:
             got = (headings.UNKNOWN, "no heading fits")
-        set_auto_kind(con, it["id"], got[0], got[1], subject)
+        set_auto_kind(con, it["id"], got[0], got[1], subject)   # subject is None unless the model answered
         done += 1
         if done % 25 == 0:
             con.commit()

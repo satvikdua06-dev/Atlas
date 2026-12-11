@@ -87,3 +87,20 @@ def test_run_kinds_respects_stop(con, add_item):
         doc(con, add_item, name=f"d{n}.pdf")
     llm = FakeLLM({"kind": "work.reports", "reason": "r", "main_subject": ""})
     assert kinds.run_kinds({}, con, llm, progress=lambda m: None, stop=lambda: True) == 0
+
+
+def test_repick_replaces_old_subject(con, add_item):
+    it = doc(con, add_item, name="a.pdf")
+    con.execute("UPDATE items SET main_subject='Satvik Dua' WHERE id=?", (it["id"],))
+    con.commit()
+    kinds.run_kinds({}, con, FakeLLM({"kind": "work.reports", "reason": "r", "main_subject": ""}), progress=lambda m: None)
+    assert con.execute("SELECT main_subject FROM items WHERE id=?", (it["id"],)).fetchone()[0] is None
+
+
+def test_model_cannot_pick_syllabus_but_name_can(con, add_item):
+    it = doc(con, add_item, name="Lab-5.pdf")
+    llm = FakeLLM({"kind": "work.reports", "reason": "r", "main_subject": ""})
+    kinds.model_kind(llm, con, it, "desc")
+    assert "study.syllabus" not in llm.calls[0][1]["properties"]["kind"]["enum"]
+    assert kinds.rule_kind({"name": "DSP Syllabus 2026.pdf", "ext": ".pdf", "category": "document", "kind": "file",
+                            "is_anchor": 0, "path": "x", "size": 1}, None)[0] == "study.syllabus"
