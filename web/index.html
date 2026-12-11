@@ -10,7 +10,7 @@
 <header class="top">
   <div class="brand"><span class="logo">◈</span> File Atlas</div>
   <form id="qform" class="search" autocomplete="off">
-    <input id="q" type="search" placeholder="Search your files, or ask: “everything for WCOM unit 3”" autofocus>
+    <input id="q" type="search" placeholder="Find a file — by name, by what it says, or by what it shows" autofocus>
     <div class="mode" role="tablist">
       <button type="button" data-mode="search" class="on">Search</button>
       <button type="button" data-mode="ask">Ask AI</button>
@@ -18,18 +18,18 @@
     <button type="submit" class="go">Go</button>
   </form>
   <div class="status">
+    <div class="textsize" role="group" aria-label="Text size" title="Text size">
+      <button type="button" data-size="s">S</button><button type="button" data-size="m">M</button><button type="button" data-size="l">L</button><button type="button" data-size="xl">XL</button>
+    </div>
     <span id="ai-dot" class="dot"></span><span id="ai-label">…</span>
-    <button id="ocr" class="ghost hidden" title="Read scanned / handwritten notes with the local vision model">Read handwriting</button>
-    <button id="describe" class="ghost hidden" title="Describe images with the local vision model">Describe images</button>
-    <button id="manage" class="ghost" title="Your rules and the list of headings">Rules &amp; headings</button>
-    <button id="reindex" class="ghost" title="Look for new / changed files now">Re-index</button>
   </div>
 </header>
 
 <main class="layout">
   <aside class="side">
-    <input id="tree-filter" type="search" placeholder="Filter tree…">
+    <input id="tree-filter" type="search" placeholder="Filter topics, categories and files…">
     <div id="tree" class="tree"></div>
+    <div id="stats" class="side-foot"></div>
   </aside>
 
   <section class="center">
@@ -37,7 +37,12 @@
       <button data-tab="results" class="on">Results</button>
       <button data-tab="graph">Network</button>
       <span class="spacer"></span>
-      <span id="stats" class="muted small"></span>
+      <div class="tools">
+        <button id="describe" class="ghost hidden" title="Describe images with the local vision model">Describe images</button>
+        <button id="ocr" class="ghost hidden" title="Read scanned / handwritten notes with the local vision model">Read handwriting</button>
+        <button id="manage" class="ghost" title="Your rules and the list of headings">Rules &amp; headings</button>
+        <button id="reindex" class="ghost" title="Look for new / changed files now">Re-index</button>
+      </div>
     </nav>
     <div id="results" class="pane on"></div>
     <div id="graph" class="pane">

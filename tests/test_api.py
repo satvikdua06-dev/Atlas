@@ -211,3 +211,12 @@ def test_unticked_lookalikes_keep_their_category(api):
                                  "exclude": [ids["badge"]]})
     assert ids["badge"] not in out["moved"]
     assert con.execute("SELECT kind_id FROM items WHERE id=?", (ids["badge"],)).fetchone()[0] == "images.other"
+
+
+def test_search_results_carry_category(api):
+    call, ids, con = api
+    from atlas.indexer import rebuild_item_fts
+    rebuild_item_fts(con)
+    db.bump_version(con)
+    res = call("/api/search?q=ONGC%20logo")["results"]
+    assert res[0]["kind_id"] == "images.logos"

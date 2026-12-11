@@ -4,7 +4,10 @@
 
 let headingList = null;
 async function getHeadings(fresh) {
-  if (!headingList || fresh) headingList = (await api("/api/headings")).headings;
+  if (!headingList || fresh) {
+    headingList = (await api("/api/headings")).headings;
+    HEAD = Object.fromEntries(headingList.map((h) => [h.id, { name: h.name, group: h.group, group_name: h.group_name }]));
+  }
   return headingList;
 }
 function topicList() {   // [{id, name}] from the loaded tree
@@ -123,7 +126,7 @@ async function showSmart(n) {
       </div>`).join("") : "";
     html += data.items.length ? `<h3 class="sub">Rule conflicts</h3>` : "";
   }
-  html += data.items.map((i) => card({ id: i.id, name: i.name, ext: i.ext, kind: "file", category: i.category,
+  html += data.items.map((i) => card({ id: i.id, name: i.name, ext: i.ext, kind: "file", category: i.category, kind_id: i.kind_id,
     place: (i.kind_reason || ""), rel: i.rel })).join("") || (key === "needs-review" && (data.suggestions || []).length ? "" : `<div class="empty">Nothing here.</div>`);
   $("#results").innerHTML = html;
   bindCards();
@@ -149,7 +152,7 @@ async function showManage() {
       <td><button class="btn" data-tog="${r.id}">${r.enabled ? "Turn off" : "Turn on"}</button><button class="btn" data-del="${r.id}">Delete</button></td></tr>`).join("")}</table>`
       : `<div class="empty">No rules yet.</div>`}
     <div class="heading"><h2>Headings</h2><span class="muted small">rename, hide, or add your own</span></div>
-    ${Object.entries(groups).map(([g, x]) => `<div class="hgroup"><h4>${esc(x.name)}</h4>${x.list.map((h) => `<div class="hrow${h.hidden ? " off" : ""}">
+    ${Object.entries(groups).map(([g, x]) => `<div class="hgroup ${gclass(g)}"><h4><i></i>${esc(x.name)}</h4>${x.list.map((h) => `<div class="hrow${h.hidden ? " off" : ""}">
       <span title="${esc(h.description)}">${esc(h.name)}</span>
       <button class="btn" data-hren="${esc(h.id)}">Rename</button><button class="btn" data-hhide="${esc(h.id)}" data-hidden="${h.hidden ? 1 : ""}">${h.hidden ? "Show" : "Hide"}</button></div>`).join("")}
       <button class="btn" data-hadd="${esc(g)}">+ Add heading</button></div>`).join("")}`;

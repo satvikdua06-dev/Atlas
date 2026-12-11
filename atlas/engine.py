@@ -189,7 +189,7 @@ class Engine:
             for i in range(0, len(ids), 500):
                 part = ids[i:i + 500]
                 for r in con.execute(f"""SELECT id, name, rel, path, kind, ext, category, node_id, place_conf,
-                                         dup_of, is_anchor, needs_ocr, pages FROM items
+                                         dup_of, is_anchor, needs_ocr, pages, kind_id FROM items
                                          WHERE id IN ({','.join('?' * len(part))})""", part):
                     info[r["id"]] = dict(r)
             merged = defaultdict(float)
@@ -211,7 +211,7 @@ class Engine:
             missing = [p for p in merged if p not in info]
             for p in missing:
                 r = con.execute("""SELECT id, name, rel, path, kind, ext, category, node_id, place_conf, dup_of,
-                                   is_anchor, needs_ocr, pages FROM items WHERE id=?""", (p,)).fetchone()
+                                   is_anchor, needs_ocr, pages, kind_id FROM items WHERE id=?""", (p,)).fetchone()
                 if r:
                     info[p] = dict(r)
             ranked = sorted(((i, s) for i, s in merged.items() if i in info), key=lambda kv: -kv[1])
@@ -241,7 +241,7 @@ class Engine:
                 text, page = best.get(item, ("", None))
                 res = {
                     "id": item, "name": r["name"], "rel": r["rel"], "kind": r["kind"], "ext": r["ext"],
-                    "category": r["category"], "place": self.place_label(r["node_id"]),
+                    "category": r["category"], "kind_id": r.get("kind_id"), "place": self.place_label(r["node_id"]),
                     "conf": r["place_conf"], "anchor": bool(r["is_anchor"]), "ocr": bool(r["needs_ocr"]),
                     "page": page if page and page > 0 else None, "copies": copies.get(item, 0),
                     "score": round(s / top, 3),

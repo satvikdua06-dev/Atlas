@@ -145,7 +145,7 @@ function draw() {
     ctx.lineWidth = (1.5 + Math.log2(l.count) * 2) / k;
     ctx.beginPath(); ctx.moveTo(l.a.x, l.a.y); ctx.quadraticCurveTo(mx, my, l.b.x, l.b.y); ctx.stroke();
     if (hot) {
-      ctx.globalAlpha = 0.9; ctx.fillStyle = "#c0caf5"; ctx.font = `${11 / k}px Segoe UI`; ctx.textAlign = "center";
+      ctx.globalAlpha = 0.9; ctx.fillStyle = "#c0caf5"; ctx.font = `${12 / k}px Bahnschrift, "Segoe UI", sans-serif`; ctx.textAlign = "center";
       const tx = 0.25 * l.a.x + 0.5 * mx + 0.25 * l.b.x, ty = 0.25 * l.a.y + 0.5 * my + 0.25 * l.b.y;
       ctx.fillText(`${l.count} similar file${l.count > 1 ? "s" : ""}`, tx, ty);
     }
@@ -203,8 +203,9 @@ function draw() {
       (mid && (k > 0.45 || inFocus)) || (n.kind === "file" && k > 2.4);
     if (!show) continue;
     const dim = dimmed(n) && !neigh.has(n);
-    const fs = big ? 14 : mid ? 11.5 : 10.5;
-    ctx.font = `${big ? 650 : mid ? 600 : 400} ${fs / k}px Segoe UI, sans-serif`;
+    const scale = window.textScale || 1;   // follows the text-size setting
+    const fs = (big ? 15.5 : mid ? 12.5 : 11.5) * scale;
+    ctx.font = big ? `600 ${fs / k}px Bahnschrift, "Segoe UI", sans-serif` : `${mid ? 600 : 400} ${fs / k}px "Segoe UI Variable Text", "Segoe UI", sans-serif`;
     const maxLen = big ? 40 : mid ? 30 : 34;
     // zoomed out: course short names (CEC, DSP…) so neighbouring labels never collide
     const text = big && n.short && k < 0.7 && n !== hover && focusHub !== n ? n.short : n.label;
