@@ -175,3 +175,40 @@ def test_person_named_by_resumes_is_never_a_topic(con, add_item):
     add_item(con, name="Lab 4.pdf", main_subject="Jane Doe", kind_id="study.assignments")
     topics.build_topics(con)
     assert not con.execute("SELECT 1 FROM nodes WHERE kind='topic'").fetchone()
+
+
+def test_visual_description_of_images_is_not_a_topic(con, add_item):
+    pad(con, add_item, 80)
+    for k in range(3):
+        file(con, add_item, f"april_{k}.png", "chessboard", category="image")
+        file(con, add_item, f"WhatsApp Image {k}.jpeg", "Restaurant scene", category="image")
+    topics.build_topics(con)
+    assert not con.execute("SELECT 1 FROM nodes WHERE kind='topic'").fetchone()
+
+
+def test_image_subject_that_names_something_is_a_topic(con, add_item):
+    pad(con, add_item, 80)
+    for s in ("ONGC", "RigVision", "United Nations"):
+        file(con, add_item, f"{s} a.png", s, category="image")
+        file(con, add_item, f"{s} b.png", s, category="image")
+    topics.build_topics(con)
+    names = {r[0] for r in con.execute("SELECT name FROM nodes WHERE kind='topic'")}
+    assert names == {"ONGC", "RigVision", "United Nations"}
+
+
+def test_image_subject_backed_by_a_document_is_a_topic(con, add_item):
+    pad(con, add_item, 80)
+    file(con, add_item, "shot1.png", "chess engine", category="image")
+    file(con, add_item, "shot2.png", "chess engine", category="image")
+    file(con, add_item, "Building a chess engine.pdf", "chess engine")
+    topics.build_topics(con)
+    assert con.execute("SELECT count(*) FROM item_topics").fetchone()[0] == 3
+
+
+def test_near_duplicate_subjects_merge(con, add_item):
+    pad(con, add_item, 80)
+    for n, s in (("a.pdf", "physics notes"), ("b.pdf", "physics study notes"), ("c.pdf", "Physics notes"),
+                 ("d.pdf", "physics study notes")):
+        file(con, add_item, n, s)
+    topics.build_topics(con)
+    assert con.execute("SELECT count(*) FROM nodes WHERE kind='topic'").fetchone()[0] == 1

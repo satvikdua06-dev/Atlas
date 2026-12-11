@@ -40,7 +40,9 @@ receipts, resumes, games, mods and installers.
   between courses show how much content they share. Click a course to zoom in.
 - **Treats folders sensibly:** code projects, game mods and tools count as one item each instead of
   thousands of files, and duplicates (`file (1).pdf`) are merged.
-- **Stays up to date:** it re-checks the folder every 10 minutes and only processes new or changed files.
+- **Stays up to date by itself:** while the app is open it looks at the folder every few seconds. A new
+  download is read, categorised, linked and (for images) described as soon as it has finished downloading;
+  changed and deleted files are updated too. Only new or changed files are processed.
 
 ## Privacy
 - The app only listens on `127.0.0.1`. API calls need a custom header, and requests carrying a foreign

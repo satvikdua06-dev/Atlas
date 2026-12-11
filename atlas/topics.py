@@ -24,7 +24,8 @@ GENERIC_WORDS = {"notes", "note", "report", "reports", "image", "images", "photo
                  "music", "video", "videos", "cover", "meeting", "notice", "announcement", "schedule", "list",
                  "document", "info", "information", "details", "overview", "introduction", "basics",
                  "recording", "recordings", "sound", "sounds", "effect", "effects", "audio", "clip", "clips",
-                 "voice", "photo", "picture", "wallpaper", "background"}
+                 "voice", "photo", "picture", "wallpaper", "background", "study", "studies", "revision",
+                 "review", "guide", "handout", "handouts", "material", "materials"}
 NOISE_SUFFIX = re.compile(r"(?i)\b(ltd|limited|inc|corp|corporation|pvt|private|co)\.?$")
 VERSION_TAIL = re.compile(r"(?i)([-_ .]*(v\d+|ver\d+|version\d*|final|draft|rev\d*|copy|updated|new|\(\d+\)))+$")
 MAX_TOPIC = 40
@@ -52,13 +53,24 @@ def normalise_subject(s, course_keys=frozenset()):
     if not words or all(w in GENERIC_WORDS or _stem(w) in {_stem(g) for g in GENERIC_WORDS} or w.isdigit()
                         for w in words):
         return None
-    key = " ".join(words)
-    if key in course_keys or "".join(words) in course_keys:
+    if " ".join(words) in course_keys or "".join(words) in course_keys:
         return None
-    specific = {w for w in words if w not in GENERIC_WORDS and _stem(w) not in GENERIC_WORDS}
-    if any(specific <= ck for ck in course_keys if isinstance(ck, frozenset)):
+    specific = [w for w in words if w not in GENERIC_WORDS and _stem(w) not in GENERIC_WORDS]
+    if any(set(specific) <= ck for ck in course_keys if isinstance(ck, frozenset)):
         return None            # 'DSP Lab Task', 'signal processing': the course itself, not a new topic
-    return key
+    return " ".join(specific)  # 'physics notes' and 'physics study notes' are one topic: 'physics'
+
+
+def names_something(display):
+    """'ONGC', 'RigVision', 'RigVision-3D', 'United Nations' name a specific thing; 'chessboard',
+    'Restaurant scene', 'pixel art' only describe what an image looks like."""
+    words = re.findall(r"[A-Za-z0-9]+", display)
+    if any(len(w) >= 2 and w.isupper() and w.isalpha() for w in words):
+        return True                                       # acronym
+    if any(re.search(r"[a-z][A-Z]", w) or (re.search(r"\d", w) and re.search(r"[A-Za-z]", w)) for w in words):
+        return True                                       # CamelCase or letters+digits
+    big = [w for w in words if w.lower() not in ("of", "and", "the", "for", "in", "on", "to", "a")]
+    return len(big) >= 2 and all(w[0].isupper() for w in big)   # Title Case name
 
 
 def _course_keys(con):
@@ -142,6 +154,8 @@ def build_topics(con):
         "SELECT main_subject FROM items WHERE kind_id IN ('work.resumes', 'records.identity', 'records.certificates') "
         "AND main_subject IS NOT NULL")} - {None}
     groups, shown = defaultdict(list), defaultdict(Counter)
+    image_ids = {r[0] for r in con.execute("SELECT id FROM items WHERE category='image'")}
+    doc_names = " ".join(r[0].lower() for r in con.execute("SELECT name FROM items WHERE category<>'image'"))
     for r in rows:
         k = normalise_subject(r["main_subject"], keys)
         if k and k not in people:
@@ -154,6 +168,13 @@ def build_topics(con):
     for k, mem in groups.items():
         if len(mem) < 2 or len(mem) / total >= GENERIC_SHARE:
             continue
+        if all(m["id"] in image_ids for m in mem):
+            # images only: their subject must name something, or also turn up among the documents
+            display = shown[k].most_common(1)[0][0]
+            backed = k in doc_names or any(normalise_subject(r["main_subject"], keys) == k
+                                           for r in rows if r["id"] not in image_ids)
+            if not (names_something(display) or backed):
+                continue
         stems = {_name_stem(m["name"]) for m in mem}
         ids = [m["id"] for m in mem]
         only_versions = len(stems) == 1 or all((a, b) in versions or (b, a) in versions

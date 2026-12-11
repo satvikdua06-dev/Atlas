@@ -220,3 +220,32 @@ def test_search_results_carry_category(api):
     db.bump_version(con)
     res = call("/api/search?q=ONGC%20logo")["results"]
     assert res[0]["kind_id"] == "images.logos"
+
+
+def test_new_download_is_indexed_automatically(tmp_path, monkeypatch):
+    import time as _t
+    from atlas import describe, indexer, organise, structure
+    monkeypatch.setattr(models, "ensure_loaded", lambda cfg, log: None)
+    root = tmp_path / "dl"
+    root.mkdir()
+    cfg = config.load()
+    cfg.update(db_path=str(tmp_path / "w.db"), port=free_port(), root=str(root), watch_seconds=0.2, watch_minutes=0)
+    db.connect(cfg["db_path"]).close()
+    calls = []
+    monkeypatch.setattr(indexer, "index", lambda cfg, con, log: calls.append(1) or 0)
+    monkeypatch.setattr(structure, "build", lambda *a, **k: None)
+    monkeypatch.setattr(organise, "organise", lambda *a, **k: None)
+    monkeypatch.setattr(describe, "pending", lambda con: [])
+    from atlas.server import make_server
+    server, url = make_server(cfg, lambda m: None)
+    try:
+        _t.sleep(0.6)
+        assert calls == []                           # nothing new yet
+        (root / "lecture.pdf").write_bytes(b"%PDF-1.4 hello")
+        for _ in range(40):
+            if calls:
+                break
+            _t.sleep(0.1)
+        assert calls, "a new file in the folder should start indexing by itself"
+    finally:
+        server.server_close()

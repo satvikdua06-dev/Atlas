@@ -14,6 +14,7 @@ DEFAULTS = {
     "embed_model": "text-embedding-nomic-embed-text-v1.5",
     "port": 8765,
     "watch_minutes": 10,
+    "watch_seconds": 8,
     "max_pdf_pages": 800,
     "max_text_chars": 400000,
     "bundle_file_threshold": 150,

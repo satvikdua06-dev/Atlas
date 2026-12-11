@@ -98,10 +98,25 @@ def make_server(cfg, log, initial_scan=False):
         return True
 
     def watcher():
-        minutes = cfg.get("watch_minutes") or 0
-        while minutes > 0:
-            time.sleep(minutes * 60)
-            run_job()
+        """New, changed or deleted files are picked up within seconds (once a download has finished);
+        a full check still runs every watch_minutes as a safety net."""
+        from .watch import FolderWatcher
+        every = cfg.get("watch_seconds") or 0
+        full = (cfg.get("watch_minutes") or 0) * 60
+        if not every and not full:
+            return
+        w = FolderWatcher(cfg)
+        last_full = time.time()
+        while True:
+            time.sleep(every or 30)
+            if every and w.poll():
+                if run_job():
+                    plog("New or changed files in the folder - updating the index")
+                    w.accept()
+                    last_full = time.time()
+                continue
+            if full and time.time() - last_full >= full and run_job():
+                last_full = time.time()
 
     threading.Thread(target=watcher, daemon=True).start()
 
