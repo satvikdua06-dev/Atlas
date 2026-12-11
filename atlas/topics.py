@@ -137,10 +137,14 @@ def build_topics(con):
     rows = con.execute("SELECT id, name, main_subject FROM items WHERE dup_of IS NULL AND main_subject IS NOT NULL "
                        "AND main_subject<>'' AND COALESCE(kind_id, '')<>?", (headings.PROTECTED,)).fetchall()
     total = con.execute("SELECT count(*) FROM items WHERE dup_of IS NULL").fetchone()[0] or 1
+    # the subject of a resume, ID or certificate is a person: never a topic, in any file
+    people = {normalise_subject(r[0]) for r in con.execute(
+        "SELECT main_subject FROM items WHERE kind_id IN ('work.resumes', 'records.identity', 'records.certificates') "
+        "AND main_subject IS NOT NULL")} - {None}
     groups, shown = defaultdict(list), defaultdict(Counter)
     for r in rows:
         k = normalise_subject(r["main_subject"], keys)
-        if k:
+        if k and k not in people:
             groups[k].append(r)
             shown[k][NOISE_SUFFIX.sub("", r["main_subject"].strip()).strip(" .-_")] += 1
     versions = {(r[0], r[1]) for r in con.execute("SELECT a, b FROM edges WHERE kind IN ('version', 'duplicate')")}

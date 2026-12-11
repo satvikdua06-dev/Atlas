@@ -165,3 +165,13 @@ def test_recordings_make_no_topic(con, add_item):
         file(con, add_item, f"{s}2.mp3", s)
     topics.build_topics(con)
     assert not con.execute("SELECT 1 FROM nodes WHERE kind='topic'").fetchone()
+
+
+def test_person_named_by_resumes_is_never_a_topic(con, add_item):
+    pad(con, add_item, 80)                  # keep 4 files well under the 8% "too common" line
+    add_item(con, name="Res (1).pdf", main_subject="Jane Doe", kind_id="work.resumes")
+    add_item(con, name="cv_final.pdf", main_subject="Jane Doe", kind_id="work.resumes")
+    add_item(con, name="Lab 3.pdf", main_subject="Jane Doe", kind_id="study.assignments")
+    add_item(con, name="Lab 4.pdf", main_subject="Jane Doe", kind_id="study.assignments")
+    topics.build_topics(con)
+    assert not con.execute("SELECT 1 FROM nodes WHERE kind='topic'").fetchone()

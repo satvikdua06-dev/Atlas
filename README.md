@@ -1,13 +1,30 @@
 # File Atlas
 
 **A private, offline map and search engine for a messy folder.** File Atlas reads everything in a folder
-(by default `Downloads`), organises it into courses, units, topics and projects, and lets you search or ask
-questions about it. It runs on your own computer with local AI models. Nothing is uploaded anywhere.
+(by default `Downloads`), gives every file a category, groups files about the same thing into topics, links
+related files with the reason for each link, and lets you search or ask questions about it. It runs on your own computer with local AI models. Nothing is uploaded anywhere.
 
-Built for students whose Downloads folder mixes lecture notes, labs, assignments, handwritten scans,
-games, mods and installers.
+Built for a Downloads folder that mixes lecture notes, labs, handwritten scans, images, AI-generated logos,
+receipts, resumes, games, mods and installers.
 
 ## What it does
+- **Gives every file a category** from a fixed list of 82 headings in 12 groups (Study & learning, Work,
+  Records & administration, Images & graphics, Media, Code & engineering, Software, …). Files are sorted by
+  what they are *for*; how they were made (AI-generated, handwritten, scanned, screenshot, WhatsApp) becomes
+  a label. Unambiguous formats are sorted by rule; everything else is sorted by the local AI, which can only
+  choose from the list. Empty headings are still shown, so every kind of file has a place.
+- **Describes images** with the local vision model, so an image is found by what it shows ("the ONGC logo I
+  generated") even if it's called `ChatGPT Image Jul 22.png`.
+- **Groups files into topics** when several are about the same thing (a logo, a proposal and a pitch deck about
+  ONGC), whatever their type. A file can be in several topics *and* is always listed under its category.
+  Looser groupings are offered as suggestions under **Needs review**.
+- **Connects related files** and says why: copies, versions, a series (`logo_v1…v3`, `front/side/back`), one
+  file mentioning another, downloaded together, similar content.
+- **Learns from you.** In a file's details, change its category or topics. Tick *Remember for similar
+  files* (it shows which files would also move) or *Always* to make a rule (by description, name, folder,
+  extension or kind). Your choices always win; if a name-based rule disagrees with what a file clearly is, the
+  content wins and the file appears under **Needs review**. Rules and headings can be edited under
+  **Rules & headings**.
 - **Builds course trees from syllabus files.** It finds course information files (CIFs), syllabi and
   course packs, has a local AI pull out *Course → Units → numbered sections*, and places every note, lab
   and assignment under the right unit. Every placement records **why**: the file name, its folder, a
@@ -21,11 +38,8 @@ games, mods and installers.
   numbered sources and **Open** / **Show in folder** buttons. The answer streams in as it's generated.
 - **Network view:** one cluster per course (units around the course, files around the units). Lines
   between courses show how much content they share. Click a course to zoom in.
-- **Sorts everything else:**
-  - code projects, game mods and tools count as one item each instead of thousands of files
-  - remaining documents are grouped into auto-named topics
-  - resumes, cover letters and HR documents go to a separate *Personal documents* section
-  - duplicates (`file (1).pdf`) are merged
+- **Treats folders sensibly:** code projects, game mods and tools count as one item each instead of
+  thousands of files, and duplicates (`file (1).pdf`) are merged.
 - **Stays up to date:** it re-checks the folder every 10 minutes and only processes new or changed files.
 
 ## Privacy
@@ -33,7 +47,8 @@ games, mods and installers.
   `Host` header are rejected.
 - Only AI servers on your own machine are allowed (LM Studio or Ollama on localhost); the config refuses
   anything else.
-- Files that look like credentials (`.env`, keys, recovery codes, `password…`) are never read.
+- Files that look like credentials (`.env`, keys, recovery codes, `password…`, or any file containing a
+  private-key block) are listed by name only: never read, embedded, described or sent to a model.
 - Your index (`data/atlas.db`) holds text extracted from your files. It is git-ignored and stays on your PC.
 
 ## Requirements
@@ -70,6 +85,8 @@ Other commands:
 python run.py index        # read new/changed files
 python run.py structure    # rebuild course trees and placements
 python run.py ocr          # read scanned/handwritten PDFs with the vision model
+python run.py organise     # categories, topics, labels and links
+python run.py describe     # describe images with the vision model
 python run.py search "fourier transform"
 python audit.py            # list suspicious placements
 ```
@@ -106,6 +123,17 @@ atlas/
   indexer.py    incremental index, embeddings, duplicates
   structure.py  CIF -> course tree, placement rules, topic groups, personal docs
   ocr.py        handwriting reading with a local vision model
+  vision.py     talking to the vision model and swapping it in for the chat model
+  describe.py   image descriptions
+  preflight.py  credential / incomplete-download checks before anything is read
+  headings.py   the category list (headings.json) with your renames and additions
+  labels.py     format / origin / characteristic labels
+  kinds.py      category picking: fixed rules, then the local model
+  learning.py   rules and examples from your corrections
+  organise.py   the organiser pipeline and category decisions
+  topics.py     topics, suggestions, multi-topic membership
+  links.py      series / mention / downloaded-together links
+  views.py      tree, smart views, details and corrections for the app
   engine.py     search, Ask AI, tree / graph / item APIs
   server.py     local web server
   models.py     keeps the models loaded in LM Studio
@@ -113,6 +141,7 @@ web/            the user interface (no external libraries)
 app.py          desktop app: the same interface in a native window (pywebview)
 make_shortcut.py  app icon + Desktop / Start menu shortcuts (Windows)
 audit.py        placement audit
+scripts/verify_organiser.py  read-only health check of categories, topics and protected files
 ```
 
 ## Limitations
