@@ -1,0 +1,1362 @@
+{
+ "version": 1,
+ "groups": [
+  {
+   "id": "study",
+   "name": "Study & learning",
+   "headings": [
+    {
+     "id": "study.syllabus",
+     "name": "Syllabuses & course outlines",
+     "description": "Documents that define a course: units, topics, evaluation.",
+     "includes": [
+      "course information files (CIF)",
+      "syllabus",
+      "course outline",
+      "course pack index"
+     ],
+     "excludes": [
+      "lecture notes"
+     ],
+     "broad": [
+      "document",
+      "other",
+      "archive"
+     ]
+    },
+    {
+     "id": "study.notes",
+     "name": "Lecture notes & slides",
+     "description": "Teaching material for learning a subject, typed or handwritten.",
+     "includes": [
+      "lecture slides",
+      "class notes",
+      "handwritten notes",
+      "scanned notes",
+      "screenshots or photos of notes"
+     ],
+     "excludes": [
+      "business presentations (Presentations)",
+      "textbooks"
+     ],
+     "broad": [
+      "document",
+      "image",
+      "other"
+     ]
+    },
+    {
+     "id": "study.textbooks",
+     "name": "Textbooks",
+     "description": "Books meant for studying a subject.",
+     "includes": [
+      "textbook PDFs/EPUBs",
+      "reference books for a course"
+     ],
+     "excludes": [
+      "novels and comics (Books & comics)"
+     ],
+     "broad": [
+      "document",
+      "other",
+      "archive"
+     ]
+    },
+    {
+     "id": "study.assignments",
+     "name": "Assignments & lab reports",
+     "description": "Work submitted for a course: assignments, lab records, tasks.",
+     "includes": [
+      "assignment",
+      "lab report",
+      "lab task",
+      "practical record",
+      "course project report"
+     ],
+     "excludes": [
+      "professional reports (Reports & proposals)"
+     ],
+     "broad": [
+      "document",
+      "code",
+      "other"
+     ]
+    },
+    {
+     "id": "study.exams",
+     "name": "Question papers & exams",
+     "description": "Past papers, quizzes, mock tests and their solutions.",
+     "includes": [
+      "question paper",
+      "quiz",
+      "mid-sem/end-sem paper",
+      "practice problems with solutions"
+     ],
+     "excludes": [],
+     "broad": [
+      "document",
+      "image",
+      "other"
+     ]
+    },
+    {
+     "id": "study.tutorials",
+     "name": "Tutorials & how-tos",
+     "description": "Step-by-step learning material and guides.",
+     "includes": [
+      "tutorial",
+      "how-to guide",
+      "getting started",
+      "course on a tool or framework"
+     ],
+     "excludes": [
+      "product manuals and specifications (Technical documentation)"
+     ],
+     "broad": [
+      "document",
+      "other",
+      "video"
+     ]
+    },
+    {
+     "id": "study.cheatsheets",
+     "name": "Cheat sheets & formula sheets",
+     "description": "Short summaries for quick reference.",
+     "includes": [
+      "cheat sheet",
+      "formula sheet",
+      "quick reference card"
+     ],
+     "excludes": [],
+     "broad": [
+      "document",
+      "image"
+     ]
+    },
+    {
+     "id": "study.papers",
+     "name": "Research papers",
+     "description": "Scholarly papers, theses and research manuscripts.",
+     "includes": [
+      "journal or conference paper",
+      "thesis",
+      "arXiv preprint"
+     ],
+     "excludes": [
+      "general web articles (General documents)"
+     ],
+     "broad": [
+      "document",
+      "other",
+      "archive"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "work",
+   "name": "Work & general documents",
+   "headings": [
+    {
+     "id": "work.reports",
+     "name": "Reports & proposals",
+     "description": "Project or organisational reports, proposals and pitches.",
+     "includes": [
+      "project report",
+      "proposal",
+      "business plan",
+      "white paper"
+     ],
+     "excludes": [
+      "course assignments",
+      "research papers"
+     ],
+     "broad": [
+      "document",
+      "other",
+      "archive"
+     ]
+    },
+    {
+     "id": "work.presentations",
+     "name": "Presentations",
+     "description": "Slide decks for business or general presentations.",
+     "includes": [
+      "pitch deck",
+      "talk slides",
+      "team presentation"
+     ],
+     "excludes": [
+      "lecture slides (Lecture notes & slides)"
+     ],
+     "broad": [
+      "document",
+      "other"
+     ]
+    },
+    {
+     "id": "work.spreadsheets",
+     "name": "Spreadsheets & data tables",
+     "description": "Tables meant for people to read and edit.",
+     "includes": [
+      "Excel/Sheets workbooks",
+      "budgets",
+      "trackers",
+      "timetables"
+     ],
+     "excludes": [
+      "machine-oriented data (Datasets)"
+     ],
+     "broad": [
+      "document",
+      "other"
+     ]
+    },
+    {
+     "id": "work.plans",
+     "name": "Plans & timelines",
+     "description": "Schedules, roadmaps, project plans and to-do lists.",
+     "includes": [
+      "timeline",
+      "roadmap",
+      "Gantt chart",
+      "study plan",
+      "checklist"
+     ],
+     "excludes": [],
+     "broad": [
+      "document",
+      "image",
+      "other"
+     ]
+    },
+    {
+     "id": "work.meetings",
+     "name": "Meeting notes",
+     "description": "Notes and minutes from meetings.",
+     "includes": [
+      "minutes of meeting",
+      "meeting notes"
+     ],
+     "excludes": [],
+     "broad": [
+      "document",
+      "other"
+     ]
+    },
+    {
+     "id": "work.templates",
+     "name": "Templates & forms",
+     "description": "Blank templates and generic forms to fill in.",
+     "includes": [
+      "report template",
+      "blank form",
+      "format document"
+     ],
+     "excludes": [
+      "government/official forms (Government & legal)"
+     ],
+     "broad": [
+      "document",
+      "other"
+     ]
+    },
+    {
+     "id": "work.resumes",
+     "name": "Resumes & cover letters",
+     "description": "CVs, resumes, cover letters and portfolios.",
+     "includes": [
+      "resume",
+      "CV",
+      "cover letter",
+      "portfolio"
+     ],
+     "excludes": [],
+     "broad": [
+      "document",
+      "other"
+     ]
+    },
+    {
+     "id": "work.general",
+     "name": "General documents & references",
+     "description": "Documents with no more specific purpose: articles, saved pages, notes.",
+     "includes": [
+      "saved web pages",
+      "general articles",
+      "personal notes",
+      "text files",
+      "checklists"
+     ],
+     "excludes": [],
+     "broad": [
+      "document",
+      "other",
+      "archive"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "records",
+   "name": "Records & administration",
+   "headings": [
+    {
+     "id": "records.identity",
+     "name": "Identity documents",
+     "description": "Documents that identify a person.",
+     "includes": [
+      "ID card",
+      "passport",
+      "Aadhaar/PAN",
+      "driving licence",
+      "scans or photos of these"
+     ],
+     "excludes": [],
+     "broad": [
+      "document",
+      "image"
+     ]
+    },
+    {
+     "id": "records.bank",
+     "name": "Bank & financial statements",
+     "description": "Statements and records from banks and financial accounts.",
+     "includes": [
+      "bank statement",
+      "account statement",
+      "credit card statement",
+      "loan document"
+     ],
+     "excludes": [],
+     "broad": [
+      "document",
+      "image"
+     ]
+    },
+    {
+     "id": "records.payments",
+     "name": "Cheques & payment proofs",
+     "description": "Evidence that a payment was made.",
+     "includes": [
+      "cheque copy",
+      "payment screenshot",
+      "UPI/transaction receipt",
+      "fee payment confirmation"
+     ],
+     "excludes": [],
+     "broad": [
+      "document",
+      "image"
+     ]
+    },
+    {
+     "id": "records.tax",
+     "name": "Tax documents",
+     "description": "Tax returns, forms and certificates.",
+     "includes": [
+      "ITR",
+      "Form 16",
+      "tax invoice for filing"
+     ],
+     "excludes": [],
+     "broad": [
+      "document",
+      "image"
+     ]
+    },
+    {
+     "id": "records.bills",
+     "name": "Invoices, quotations, receipts & orders",
+     "description": "Bills, invoices, quotations, purchase receipts and orders.",
+     "includes": [
+      "invoice",
+      "quotation",
+      "receipt",
+      "order confirmation",
+      "utility bill"
+     ],
+     "excludes": [
+      "payment confirmations (Cheques & payment proofs)"
+     ],
+     "broad": [
+      "document",
+      "image"
+     ]
+    },
+    {
+     "id": "records.tickets",
+     "name": "Tickets & bookings",
+     "description": "Travel and event tickets, bookings and boarding passes.",
+     "includes": [
+      "train/flight ticket",
+      "boarding pass",
+      "hotel booking",
+      "event ticket with QR code"
+     ],
+     "excludes": [],
+     "broad": [
+      "document",
+      "image"
+     ]
+    },
+    {
+     "id": "records.medical",
+     "name": "Medical records",
+     "description": "Health reports, prescriptions and test results.",
+     "includes": [
+      "lab test report",
+      "prescription",
+      "ECG/Holter report",
+      "discharge summary"
+     ],
+     "excludes": [],
+     "broad": [
+      "document",
+      "image"
+     ]
+    },
+    {
+     "id": "records.insurance",
+     "name": "Insurance",
+     "description": "Insurance policies, cards and claims.",
+     "includes": [
+      "policy document",
+      "insurance card",
+      "claim"
+     ],
+     "excludes": [],
+     "broad": [
+      "document",
+      "image"
+     ]
+    },
+    {
+     "id": "records.legal",
+     "name": "Government & legal documents",
+     "description": "Official, government and legal documents, including contracts.",
+     "includes": [
+      "contract",
+      "agreement",
+      "NDA",
+      "affidavit",
+      "official application form",
+      "certificate of residence"
+     ],
+     "excludes": [],
+     "broad": [
+      "document",
+      "image"
+     ]
+    },
+    {
+     "id": "records.certificates",
+     "name": "Certificates & academic records",
+     "description": "Qualifications, achievements and academic records.",
+     "includes": [
+      "certificate",
+      "award",
+      "marksheet",
+      "transcript",
+      "degree",
+      "internship letter"
+     ],
+     "excludes": [
+      "identity documents"
+     ],
+     "broad": [
+      "document",
+      "image"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "images",
+   "name": "Images & graphics",
+   "headings": [
+    {
+     "id": "images.photos",
+     "name": "Photos",
+     "description": "Photographs of people, places, objects and events.",
+     "includes": [
+      "camera photos",
+      "WhatsApp photos of people or places"
+     ],
+     "excludes": [
+      "photos of documents (use the document's own heading)",
+      "screenshots"
+     ],
+     "broad": [
+      "image"
+     ]
+    },
+    {
+     "id": "images.screenshots",
+     "name": "Screenshots",
+     "description": "Screen captures whose content has no more specific heading.",
+     "includes": [
+      "screenshot of an app, website or chat"
+     ],
+     "excludes": [
+      "screenshots of notes, payments or tickets (use their heading)"
+     ],
+     "broad": [
+      "image"
+     ]
+    },
+    {
+     "id": "images.logos",
+     "name": "Logos & brand assets",
+     "description": "Graphics that identify a brand, organisation or product.",
+     "includes": [
+      "company logo",
+      "wordmark",
+      "brand symbol",
+      "app logo"
+     ],
+     "excludes": [
+      "generic UI icons",
+      "brand guideline documents"
+     ],
+     "broad": [
+      "image"
+     ]
+    },
+    {
+     "id": "images.icons",
+     "name": "Icons & UI assets",
+     "description": "Small functional graphics for interfaces.",
+     "includes": [
+      "icons",
+      "buttons",
+      "UI sprites",
+      "favicons"
+     ],
+     "excludes": [
+      "brand logos"
+     ],
+     "broad": [
+      "image"
+     ]
+    },
+    {
+     "id": "images.artwork",
+     "name": "Artwork & renders",
+     "description": "Illustrations, artwork, character art and 3D renders.",
+     "includes": [
+      "illustration",
+      "concept art",
+      "character sheet",
+      "rendered views of a model"
+     ],
+     "excludes": [],
+     "broad": [
+      "image"
+     ]
+    },
+    {
+     "id": "images.diagrams",
+     "name": "Diagrams, charts & maps",
+     "description": "Diagrams, flowcharts, plots, charts and maps.",
+     "includes": [
+      "block diagram",
+      "circuit diagram image",
+      "graph/plot",
+      "flowchart",
+      "map"
+     ],
+     "excludes": [],
+     "broad": [
+      "image"
+     ]
+    },
+    {
+     "id": "images.memes",
+     "name": "Memes & stickers",
+     "description": "Memes, stickers and reaction images.",
+     "includes": [
+      "meme",
+      "sticker",
+      "GIF reaction"
+     ],
+     "excludes": [],
+     "broad": [
+      "image"
+     ]
+    },
+    {
+     "id": "images.posters",
+     "name": "Posters, flyers & banners",
+     "description": "Promotional graphics.",
+     "includes": [
+      "poster",
+      "flyer",
+      "banner",
+      "social media post"
+     ],
+     "excludes": [],
+     "broad": [
+      "image",
+      "document"
+     ]
+    },
+    {
+     "id": "images.ui",
+     "name": "UI designs & mockups",
+     "description": "Designed interface screens and mockups (exported images).",
+     "includes": [
+      "app/website mockup",
+      "wireframe",
+      "UI design export"
+     ],
+     "excludes": [
+      "ordinary screenshots",
+      "editable design files"
+     ],
+     "broad": [
+      "image"
+     ]
+    },
+    {
+     "id": "images.codes",
+     "name": "QR codes & barcodes",
+     "description": "Standalone QR codes, barcodes and fiducial markers.",
+     "includes": [
+      "QR code",
+      "barcode",
+      "AprilTag/ArUco marker"
+     ],
+     "excludes": [
+      "tickets that contain a QR code (Tickets & bookings)"
+     ],
+     "broad": [
+      "image"
+     ]
+    },
+    {
+     "id": "images.other",
+     "name": "Other images & graphics",
+     "description": "Images with no more specific heading.",
+     "includes": [],
+     "excludes": [],
+     "broad": [
+      "image"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "design",
+   "name": "Design & creative",
+   "headings": [
+    {
+     "id": "design.sources",
+     "name": "Design source files",
+     "description": "Editable design projects.",
+     "includes": [
+      "PSD",
+      "AI",
+      "Figma",
+      "XD",
+      "Sketch",
+      "editable SVG/EPS"
+     ],
+     "excludes": [
+      "exported images"
+     ],
+     "broad": [
+      "image",
+      "other"
+     ]
+    },
+    {
+     "id": "design.fonts",
+     "name": "Fonts",
+     "description": "Font files.",
+     "includes": [
+      "TTF",
+      "OTF",
+      "WOFF"
+     ],
+     "excludes": [],
+     "broad": [
+      "other",
+      "archive"
+     ]
+    },
+    {
+     "id": "design.3d",
+     "name": "3D models & scenes",
+     "description": "3D models and scenes for art or general use.",
+     "includes": [
+      "Blender",
+      "FBX",
+      "OBJ",
+      "GLB",
+      "STL"
+     ],
+     "excludes": [
+      "engineering CAD (Simulation, CAD & engineering)"
+     ],
+     "broad": [
+      "other",
+      "archive"
+     ]
+    },
+    {
+     "id": "design.textures",
+     "name": "Textures & materials",
+     "description": "Textures, materials and HDRIs.",
+     "includes": [
+      "PBR texture set",
+      "HDRI",
+      "material"
+     ],
+     "excludes": [],
+     "broad": [
+      "image",
+      "other",
+      "archive"
+     ]
+    },
+    {
+     "id": "design.brand",
+     "name": "Brand guides & colour palettes",
+     "description": "Brand guidelines, style guides and palettes.",
+     "includes": [
+      "brand guidelines",
+      "style guide",
+      "colour palette"
+     ],
+     "excludes": [],
+     "broad": [
+      "document",
+      "image"
+     ]
+    },
+    {
+     "id": "design.projects",
+     "name": "Video/audio editing projects",
+     "description": "Editing project files.",
+     "includes": [
+      "CapCut",
+      "Premiere",
+      "DaVinci",
+      "Audacity project"
+     ],
+     "excludes": [],
+     "broad": [
+      "other"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "media",
+   "name": "Media",
+   "headings": [
+    {
+     "id": "media.music",
+     "name": "Music",
+     "description": "Songs and music tracks.",
+     "includes": [
+      "songs",
+      "albums",
+      "instrumentals"
+     ],
+     "excludes": [],
+     "broad": [
+      "audio"
+     ]
+    },
+    {
+     "id": "media.voice",
+     "name": "Voice notes & recordings",
+     "description": "Voice notes and personal recordings.",
+     "includes": [
+      "WhatsApp voice note",
+      "recording"
+     ],
+     "excludes": [],
+     "broad": [
+      "audio"
+     ]
+    },
+    {
+     "id": "media.lectures",
+     "name": "Lecture & tutorial media",
+     "description": "Recorded lectures and tutorial audio/video.",
+     "includes": [
+      "recorded class",
+      "tutorial video"
+     ],
+     "excludes": [],
+     "broad": [
+      "audio",
+      "video"
+     ]
+    },
+    {
+     "id": "media.podcasts",
+     "name": "Podcasts & audiobooks",
+     "description": "Podcasts and audiobooks.",
+     "includes": [
+      "podcast episode",
+      "audiobook"
+     ],
+     "excludes": [],
+     "broad": [
+      "audio"
+     ]
+    },
+    {
+     "id": "media.sfx",
+     "name": "Sound effects & samples",
+     "description": "Short sounds and samples.",
+     "includes": [
+      "sound effect",
+      "sample pack",
+      "ringtone"
+     ],
+     "excludes": [],
+     "broad": [
+      "audio",
+      "archive"
+     ]
+    },
+    {
+     "id": "media.videos",
+     "name": "Videos & clips",
+     "description": "Personal videos, clips and reels.",
+     "includes": [
+      "phone video",
+      "WhatsApp video",
+      "reel"
+     ],
+     "excludes": [],
+     "broad": [
+      "video"
+     ]
+    },
+    {
+     "id": "media.screenrec",
+     "name": "Screen recordings",
+     "description": "Recordings of a screen with no more specific purpose.",
+     "includes": [
+      "screen recording"
+     ],
+     "excludes": [
+      "tutorials",
+      "gameplay"
+     ],
+     "broad": [
+      "video"
+     ]
+    },
+    {
+     "id": "media.movies",
+     "name": "Movies & shows",
+     "description": "Films and TV episodes.",
+     "includes": [
+      "movie",
+      "episode"
+     ],
+     "excludes": [],
+     "broad": [
+      "video"
+     ]
+    },
+    {
+     "id": "media.gameplay",
+     "name": "Gameplay recordings",
+     "description": "Recorded gameplay.",
+     "includes": [
+      "gameplay clip",
+      "game highlight"
+     ],
+     "excludes": [],
+     "broad": [
+      "video"
+     ]
+    },
+    {
+     "id": "media.companion",
+     "name": "Media companion files",
+     "description": "Subtitles and playlists.",
+     "includes": [
+      "SRT/VTT subtitles",
+      "M3U playlist"
+     ],
+     "excludes": [],
+     "broad": [
+      "other",
+      "document"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "code",
+   "name": "Code & engineering",
+   "headings": [
+    {
+     "id": "code.projects",
+     "name": "Code projects",
+     "description": "Multi-file code projects and repositories.",
+     "includes": [
+      "repository folder",
+      "zipped project"
+     ],
+     "excludes": [],
+     "broad": [
+      "code",
+      "archive",
+      "other"
+     ]
+    },
+    {
+     "id": "code.scripts",
+     "name": "Scripts, snippets & patches",
+     "description": "Standalone source files, snippets and patches.",
+     "includes": [
+      "single .py/.js/.c file",
+      "patch/diff"
+     ],
+     "excludes": [],
+     "broad": [
+      "code",
+      "other"
+     ]
+    },
+    {
+     "id": "code.notebooks",
+     "name": "Notebooks (Jupyter)",
+     "description": "Computational notebooks.",
+     "includes": [
+      "ipynb"
+     ],
+     "excludes": [],
+     "broad": [
+      "code",
+      "document",
+      "other"
+     ]
+    },
+    {
+     "id": "code.datasets",
+     "name": "Datasets & data exports",
+     "description": "Data meant for programs and analysis.",
+     "includes": [
+      "CSV/JSON/Parquet data",
+      "exports",
+      "geographic data (KML/GPX/GeoJSON)"
+     ],
+     "excludes": [
+      "spreadsheets for people"
+     ],
+     "broad": [
+      "other",
+      "document",
+      "archive",
+      "code"
+     ]
+    },
+    {
+     "id": "code.ai_models",
+     "name": "AI model files",
+     "description": "Model weights and checkpoints.",
+     "includes": [
+      "GGUF",
+      "safetensors",
+      "ONNX",
+      "PyTorch checkpoints"
+     ],
+     "excludes": [],
+     "broad": [
+      "other"
+     ]
+    },
+    {
+     "id": "code.databases",
+     "name": "Databases & database exports",
+     "description": "Database files and SQL dumps.",
+     "includes": [
+      "SQLite",
+      "SQL dump"
+     ],
+     "excludes": [],
+     "broad": [
+      "other",
+      "code"
+     ]
+    },
+    {
+     "id": "code.config",
+     "name": "Configuration files",
+     "description": "Settings and configuration files.",
+     "includes": [
+      "YAML/TOML/INI",
+      "JSON settings"
+     ],
+     "excludes": [
+      "secrets (Protected files)"
+     ],
+     "broad": [
+      "code",
+      "other"
+     ]
+    },
+    {
+     "id": "code.engineering",
+     "name": "Simulation, CAD & engineering files",
+     "description": "Engineering tool files.",
+     "includes": [
+      "MATLAB/Simulink",
+      "Packet Tracer",
+      "OMNeT++",
+      "CoppeliaSim",
+      "Arduino",
+      "CAD (STEP, DWG)"
+     ],
+     "excludes": [],
+     "broad": [
+      "code",
+      "other"
+     ]
+    },
+    {
+     "id": "code.circuits",
+     "name": "Circuit & PCB designs",
+     "description": "Electronics design files.",
+     "includes": [
+      "KiCad",
+      "Eagle",
+      "LTspice"
+     ],
+     "excludes": [],
+     "broad": [
+      "other"
+     ]
+    },
+    {
+     "id": "code.docs",
+     "name": "Technical documentation & manuals",
+     "description": "Product manuals, datasheets, API docs and specs.",
+     "includes": [
+      "datasheet",
+      "user manual",
+      "API reference",
+      "README",
+      "release notes",
+      "standard/specification"
+     ],
+     "excludes": [
+      "tutorials"
+     ],
+     "broad": [
+      "document",
+      "other"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "games",
+   "name": "Games & entertainment",
+   "headings": [
+    {
+     "id": "games.games",
+     "name": "Games & ROMs",
+     "description": "Games, game installers and ROMs.",
+     "includes": [
+      "game folder",
+      "game installer",
+      "ROM"
+     ],
+     "excludes": [],
+     "broad": [
+      "installer",
+      "archive",
+      "other"
+     ]
+    },
+    {
+     "id": "games.mods",
+     "name": "Game mods",
+     "description": "Mods and add-ons for games.",
+     "includes": [
+      "mod folder",
+      "resource pack",
+      "shader pack"
+     ],
+     "excludes": [],
+     "broad": [
+      "other",
+      "archive"
+     ]
+    },
+    {
+     "id": "games.saves",
+     "name": "Save files & worlds",
+     "description": "Game saves and worlds.",
+     "includes": [
+      "save file",
+      "Minecraft world"
+     ],
+     "excludes": [],
+     "broad": [
+      "other",
+      "archive"
+     ]
+    },
+    {
+     "id": "games.books",
+     "name": "Books & comics",
+     "description": "Leisure reading.",
+     "includes": [
+      "novel",
+      "comic",
+      "manga"
+     ],
+     "excludes": [
+      "textbooks"
+     ],
+     "broad": [
+      "document",
+      "other",
+      "archive"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "software",
+   "name": "Software & system files",
+   "headings": [
+    {
+     "id": "software.apps",
+     "name": "Apps, installers & utilities",
+     "description": "Programs, installers and portable tools.",
+     "includes": [
+      "EXE/MSI installer",
+      "APK",
+      "portable tool"
+     ],
+     "excludes": [
+      "games"
+     ],
+     "broad": [
+      "installer",
+      "archive",
+      "other"
+     ]
+    },
+    {
+     "id": "software.drivers",
+     "name": "Drivers & firmware",
+     "description": "Device drivers and firmware.",
+     "includes": [
+      "driver package",
+      "firmware image"
+     ],
+     "excludes": [],
+     "broad": [
+      "installer",
+      "archive",
+      "other"
+     ]
+    },
+    {
+     "id": "software.plugins",
+     "name": "Plugins & extensions",
+     "description": "Extensions for applications.",
+     "includes": [
+      "VS Code extension",
+      "browser extension",
+      "plugin"
+     ],
+     "excludes": [
+      "game mods"
+     ],
+     "broad": [
+      "other",
+      "archive"
+     ]
+    },
+    {
+     "id": "software.disk_images",
+     "name": "Disk images & boot media",
+     "description": "Disk images and virtual disks.",
+     "includes": [
+      "ISO",
+      "IMG",
+      "VHD/VMDK"
+     ],
+     "excludes": [],
+     "broad": [
+      "archive",
+      "other"
+     ]
+    },
+    {
+     "id": "software.licences",
+     "name": "Software licences",
+     "description": "Licence texts and licence files (not secret keys).",
+     "includes": [
+      "LICENSE",
+      "EULA"
+     ],
+     "excludes": [],
+     "broad": [
+      "document",
+      "other"
+     ]
+    },
+    {
+     "id": "software.logs",
+     "name": "Logs & crash reports",
+     "description": "Log files and crash dumps.",
+     "includes": [
+      "log",
+      "crash dump"
+     ],
+     "excludes": [],
+     "broad": [
+      "other",
+      "document"
+     ]
+    },
+    {
+     "id": "software.backups",
+     "name": "Backups",
+     "description": "Backups of devices, apps or data.",
+     "includes": [
+      "backup archive",
+      "phone backup"
+     ],
+     "excludes": [],
+     "broad": [
+      "archive",
+      "other"
+     ]
+    },
+    {
+     "id": "software.links",
+     "name": "Download links & shortcuts",
+     "description": "Files that point somewhere else.",
+     "includes": [
+      ".torrent",
+      ".url",
+      ".lnk shortcut"
+     ],
+     "excludes": [],
+     "broad": [
+      "other"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "communication",
+   "name": "Communication",
+   "headings": [
+    {
+     "id": "communication.chats",
+     "name": "Chat exports",
+     "description": "Exported conversations.",
+     "includes": [
+      "WhatsApp chat export",
+      "Discord export"
+     ],
+     "excludes": [],
+     "broad": [
+      "document",
+      "other",
+      "archive"
+     ]
+    },
+    {
+     "id": "communication.emails",
+     "name": "Emails & correspondence",
+     "description": "Emails and letters.",
+     "includes": [
+      "EML/MSG email",
+      "letter"
+     ],
+     "excludes": [],
+     "broad": [
+      "document",
+      "other"
+     ]
+    },
+    {
+     "id": "communication.contacts",
+     "name": "Contacts & calendars",
+     "description": "Contact cards and calendar files.",
+     "includes": [
+      "VCF",
+      "ICS"
+     ],
+     "excludes": [],
+     "broad": [
+      "other"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "protected",
+   "name": "Protected files",
+   "headings": [
+    {
+     "id": "protected.credentials",
+     "name": "Credentials & private keys",
+     "description": "Passwords, keys and recovery codes. Listed by name only, never read.",
+     "includes": [],
+     "excludes": [],
+     "broad": []
+    }
+   ]
+  },
+  {
+   "id": "other",
+   "name": "Other & unsorted",
+   "headings": [
+    {
+     "id": "other.archives",
+     "name": "Compressed archives",
+     "description": "Archives whose contents don't place them anywhere better.",
+     "includes": [
+      "ZIP",
+      "RAR",
+      "7z"
+     ],
+     "excludes": [],
+     "broad": [
+      "archive"
+     ]
+    },
+    {
+     "id": "other.unknown",
+     "name": "Unknown files",
+     "description": "Files Atlas couldn't place.",
+     "includes": [],
+     "excludes": [],
+     "broad": []
+    },
+    {
+     "id": "other.incomplete",
+     "name": "Incomplete downloads",
+     "description": "Downloads that didn't finish.",
+     "includes": [
+      ".crdownload",
+      ".part"
+     ],
+     "excludes": [],
+     "broad": []
+    }
+   ]
+  }
+ ]
+}
