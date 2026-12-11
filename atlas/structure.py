@@ -287,6 +287,154 @@ def match_section_title(name, subjects):
     return best
 
 
+INTRO_UNIT = re.compile(r"(?i)\s*(introduction|overview|fundamentals of)")
+NAME_NOISE = {"btech", "copy", "final", "new", "updated", "merged", "ppt", "pptx", "pdf", "docx", "notes", "note",
+              "lecture", "slides", "class", "version", "draft", "rev", "and", "problem", "problems", "sol", "solution",
+              "solutions", "numerical", "numericals", "practice", "tutorial", "exercise", "exercises", "worksheet",
+              "handout", "summary", "revision", "important", "question", "questions", "answer", "answers", "part"}
+PHRASE_SPLIT = re.compile(r"\s*(?:[,;:()|/]|\s[-–]\s*|[-–]\s|&|\band\b|\bvs\.?(?=\s))\s*", re.I)
+COMPOUND = re.compile(r"\b[A-Za-z]-[A-Za-z]{3,}\b")                # Z-transform, e-learning, X-ray
+ACRONYM = re.compile(r"^[A-Z][A-Z0-9]{1,7}$|^[a-z]{1,2}[A-Z]{2,}$")   # 'MIMO', 'FFT', 'mmWave'-style mixed
+
+
+def _abbrevs(raw_words):
+    """Abbreviations a run of CIF words can be written as: 'Z-transform' -> zt, 'massive MIMO' -> mmimo,
+    'Fast Fourier Transform' -> fft. Only windows of 2-5 consecutive content words."""
+    ws = [w for w in raw_words if w.lower() not in STOP and not w.isdigit()]
+    out = set()
+    for n in range(2, 6):
+        for i in range(len(ws) - n + 1):
+            win = ws[i:i + n]
+            ini = "".join(w[0] for w in win).lower()
+            # two letters are too ambiguous ('LT': Laplace or Linear Transformation?) unless one word is a
+            # single letter itself, as in 'Z-transform' -> zt
+            if n > 2 or any(len(w) == 1 for w in win):
+                out.add(ini)
+            if ACRONYM.match(win[-1]):                      # initials + a trailing acronym: massive MIMO -> mmimo
+                out.add(("".join(w[0] for w in win[:-1]) + win[-1]).lower())
+    return out
+
+
+def topic_phrases(s):
+    """Per course, every way its CIF names a topic: whole topics, the comma/colon-separated pieces of long
+    section lines, bracketed and capitalised acronyms, and the abbreviations of multi-word pieces.
+    Returns [(unit, frozenset(word stems), set(abbreviations), source text)]. Cached on the subject."""
+    if "topic_phrases" in s:
+        return s["topic_phrases"]
+    units = s["units"]
+    raw = []
+    for u in units:
+        texts = [u["title"]] + [re.sub(r"^\d+\.\d+\s+", "", t) for t in u.get("topics", [])]
+        for text in texts:
+            text = re.sub(r"\|\s*\d+\s*\|?|\bCO\d+\b", " ", text)           # table junk from CIF exports
+            # a long CIF line is a list of topics: use its pieces, so abbreviations never span two topics and
+            # the line isn't counted twice
+            pieces = [p for p in PHRASE_SPLIT.split(text) if p and p.strip()] or [text]
+            for piece in pieces:
+                rw = re.findall(r"[A-Za-z][A-Za-z0-9]*", piece)
+                if not rw:
+                    continue
+                stems = frozenset(_stem(t) for t in _title_tokens(piece)) - GENERIC_TITLE_WORDS - NAME_NOISE
+                abbr = _abbrevs([p for w in rw for p in re.split(r"(?<=[a-z])(?=[A-Z][a-z])", w)])
+                abbr |= {w.lower() for w in rw if ACRONYM.match(w) or sum(c.isupper() for c in w) >= 2}
+                abbr |= {squash(m) for m in COMPOUND.findall(piece)}        # 'Z-transform' -> ztransform
+                raw.append((u, stems, abbr, piece.strip()))
+    # words that appear in most units of this course ('software', 'cloud') say nothing about which unit
+    df = Counter(t for _, t in {(u["num"], t) for u, st, _, _ in raw for t in st})
+    common = {t for t, c in df.items() if len(units) >= 3 and c >= max(3, 0.75 * len(units))}
+    own = {_stem(a.lower()) for a in s["aliases"]}
+    out = []
+    for u, st, ab, src in raw:
+        st = frozenset(st - common - own)
+        ab = {a for a in ab if a not in own and len(a) >= 2}
+        if st and not st <= KW_GENERIC or ab:
+            out.append((u, st, ab, src))
+    s["topic_phrases"] = out
+    return out
+
+
+def topic_unit_from_name(s, name):
+    """Which unit a file name is a topic of, using the unit titles and CIF topic lists:
+    'Emotions.pdf' -> PTS 'Emotion'; 'mMIMO.pdf' -> WCOM 'massive MIMO'; 'ZT-problems.pdf' -> DSP 'Z-transform';
+    'DTFT-sol.pdf' -> DSP 'DTFT'. A topic matches when all its words are in the name, or when the name writes
+    one of its abbreviations in capitals. The matched topics must make up at least half of the name, and the
+    winning unit must clearly beat every other unit."""
+    stem = name.rsplit(".", 1)[0]
+    if WHOLE_COURSE.search(name):
+        return None
+    own = {_stem(a.lower()) for a in s["aliases"]}
+    title = {_stem(t) for t in _title_tokens(s.get("name", ""))} - GENERIC_TITLE_WORDS
+    if title and title <= {_stem(t) for t in _title_tokens(stem)}:
+        return None   # 'CC312_CIF_Digital Signal Processing.pdf' is about the whole course
+    # the name as a list of words, each with the forms it can match: its word stems ('tiny', 'ml'), and for
+    # capitalised / mixed-case words and 'Z-transform' compounds the whole word ('tinyml', 'ztransform')
+    words_ = []
+    for w in COMPOUND.findall(stem) + re.findall(r"[A-Za-z0-9]+", COMPOUND.sub(" ", stem)):
+        pieces = {_stem(t) for t in _title_tokens(w)} - NAME_NOISE - GENERIC_TITLE_WORDS - own
+        alts = set()
+        if "-" in w:
+            alts.add(squash(w))
+        elif sum(c.isupper() for c in w) >= 2 and w.lower() not in NAME_NOISE and w.lower() not in own:
+            alts.add(w.lower())
+        if pieces or alts:
+            words_.append((pieces, alts))
+    if not words_:
+        return None
+    nm = set().union(*(p for p, _ in words_))
+    caps = set().union(*(a for _, a in words_))
+    score, covered, why = defaultdict(float), defaultdict(set), defaultdict(list)
+    for u, st, ab, src in topic_phrases(s):
+        hit = set()
+        core = st - KW_GENERIC          # 'Docker Concepts', 'Design by the Bilinear Transformation'
+        if core and core <= nm:
+            hit = set(st & nm)
+        got = ab & caps
+        if got:
+            hit |= got
+        weight = len(hit)
+        name_core = nm - KW_GENERIC
+        if not hit and name_core and name_core <= st:
+            # the whole name is part of a longer topic ('Fading' in 'Narrowband Fading'): half weight, so the
+            # unit that keeps coming back to it wins ('Fading' -> WCOM Unit 2, not the one 'Fading' in Unit 5)
+            hit, weight = set(name_core), len(name_core) / 2
+        if not hit:
+            continue
+        score[u["num"]] += weight
+        covered[u["num"]] |= hit
+        if src not in why[u["num"]]:
+            why[u["num"]].append(src)
+    if not score:
+        return None
+    intro = {u["num"] for u in s["units"] if INTRO_UNIT.match(u["title"])}
+    ranked = sorted(score.items(), key=lambda kv: (-len(covered[kv[0]]), -kv[1]))
+    best, sc = ranked[0]
+    def coverage(n):
+        return sum(1 for p, a in words_ if (p | a) & covered[n]) / len(words_)
+
+    if coverage(best) < 0.5:
+        return None
+    others = ranked[1:]
+    if others:
+        nxt, sc2 = others[0]
+        # a tie, or another unit covering as much of the name with comparable weight -> ambiguous
+        if not (len(covered[best]) > len(covered[nxt]) or sc >= 2 * sc2):
+            # a tie between an 'Introduction' unit and one other unit: the topic is taught in the other one
+            rivals = [n for n, v in ranked if len(covered[n]) == len(covered[best]) and v * 2 > sc]
+            real = [n for n in rivals if n not in intro]
+            if len(real) != 1 or not intro & set(rivals):
+                return None
+            best, sc = real[0], score[real[0]]
+            others = [(n, v) for n, v in ranked if n != best]
+    if best in intro:
+        # an 'Introduction' unit previews later units' topics: it keeps a topic only if it covers it at least
+        # twice as much as any other unit ('Z-transform' x3 in DSP Unit 1; 'PLC' goes to PAR Unit 2)
+        rest = [v for n, v in others if n not in intro]
+        if rest and sc < 2 * max(rest):
+            return None
+    unit = next(u for u in s["units"] if u["num"] == best)
+    return unit, [w[:60] for w in why[best]]
+
+
 def place_by_folder(con, subjects, progress):
     """Files the rules could not place, sitting in a folder whose other files all belong to one course,
     go to that course (and to Unit N if the folder is called 'Unit N')."""
@@ -562,6 +710,9 @@ def place_items(cfg, con, subjects, can_embed, progress):
             reason += f"; file name says Unit {name_units[0]}"
         elif len(name_units) > 1:
             reason += "; covers units " + ", ".join(map(str, name_units))
+        elif (tu := topic_unit_from_name(s, r["name"])):
+            node = tu[0]["id"]
+            reason += f"; file name is Unit {tu[0]['num']} topic " + ", ".join(f"'{t}'" for t in tu[1][:3])
         elif len(head_units) == 1:
             node = unit_by_num[head_units[0]]["id"]
             reason += f"; first page says Unit {head_units[0]}"
@@ -621,8 +772,7 @@ def build_keyword_index(subjects):
         # the course's own name/abbreviations say nothing about which unit ('dsp' is in every DSP file)
         own = {_stem(a.lower()) for a in s["aliases"]}   # abbreviations only; title words stay usable
         # an 'Introduction / Overview' unit previews later units' topics: it shouldn't steal their words
-        intro = {u["num"] for u in s["units"] if re.match(r"(?i)\s*(introduction|overview|fundamentals of)",
-                                                          u["title"])}
+        intro = {u["num"] for u in s["units"] if INTRO_UNIT.match(u["title"])}
         kw = {}
         for t, us in unit_of.items():
             if t in own:
