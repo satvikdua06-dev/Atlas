@@ -166,3 +166,40 @@ def test_propose_rule_changes_nothing(api):
     out = call("/api/propose_rule", {"item": ids["meme"], "target_type": "category", "target": "images.photos"})
     assert out["rule"]["target"] == "images.photos"
     assert con.execute("SELECT kind_id FROM items WHERE id=?", (ids["meme"],)).fetchone()[0] == "images.memes"
+
+
+def test_stop_pressed_before_image_step_is_kept(tmp_path, monkeypatch):
+    import time as _t
+    from atlas import describe, indexer, organise, structure
+    monkeypatch.setattr(models, "ensure_loaded", lambda cfg, log: None)
+    cfg = config.load()
+    cfg.update(db_path=str(tmp_path / "s.db"), port=free_port(), watch_minutes=0, root=str(tmp_path), auto_ocr=True)
+    db.connect(cfg["db_path"]).close()
+    seen = {}
+    monkeypatch.setattr(indexer, "index", lambda cfg, con, log: 0)
+    monkeypatch.setattr(structure, "build", lambda *a, **k: None)
+    monkeypatch.setattr(describe, "pending", lambda con: [{"id": 1}])
+
+    def fake_organise(cfg, con, log, *a, **k):
+        if "stop_sent" not in seen:
+            seen["stop_sent"] = True
+            req = urllib.request.Request(f"http://127.0.0.1:{cfg['port']}/api/describe", data=b'{"stop": true}',
+                                         headers={"X-Atlas": "1", "Content-Type": "application/json"}, method="POST")
+            urllib.request.urlopen(req, timeout=5).read()
+    monkeypatch.setattr(organise, "organise", fake_organise)
+    monkeypatch.setattr(describe, "run_describe", lambda cfg, con, log, stop: seen.setdefault("stopped", stop()) and 0)
+    from atlas.server import make_server
+    server, url = make_server(cfg, lambda m: None)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        req = urllib.request.Request(url + "api/reindex", data=b"{}", headers={"X-Atlas": "1",
+                                     "Content-Type": "application/json"}, method="POST")
+        urllib.request.urlopen(req, timeout=5).read()
+        for _ in range(50):
+            st = urllib.request.urlopen(urllib.request.Request(url + "api/status", headers={"X-Atlas": "1"}), timeout=10)
+            if not json.loads(st.read())["busy"] and "stop_sent" in seen:
+                break
+            _t.sleep(0.1)
+        assert seen.get("stop_sent") and seen.get("stopped", True) is True   # skipped, or told to stop at once
+    finally:
+        server.shutdown()

@@ -60,6 +60,7 @@ def make_server(cfg, log, initial_scan=False):
             from .organise import organise
             from . import describe
             state["busy"] = True
+            state["stop_ocr"] = state["stop_describe"] = False   # a Stop pressed during this job must stick
             try:
                 con = db.connect(cfg["db_path"])
                 before = {r["id"] for r in pending(con, cfg)}
@@ -69,7 +70,7 @@ def make_server(cfg, log, initial_scan=False):
                 organise(cfg, con, plog)
                 new_scans = {r["id"] for r in pending(con, cfg)} - before
                 if ocr or (ocr is None and cfg.get("auto_ocr") and new_scans):
-                    state["ocr"], state["stop_ocr"] = True, False
+                    state["ocr"] = True
                     try:
                         if run_ocr(cfg, con, plog, stop=lambda: state["stop_ocr"]):
                             build(cfg, con, plog)
@@ -77,8 +78,9 @@ def make_server(cfg, log, initial_scan=False):
                     finally:
                         state["ocr"] = False
                 waiting = describe.pending(con)
-                if waiting and (describe_images or (describe_images is None and cfg.get("auto_ocr"))):
-                    state["describing"], state["stop_describe"] = True, False
+                if waiting and not state["stop_describe"] and (
+                        describe_images or (describe_images is None and cfg.get("auto_ocr"))):
+                    state["describing"] = True
                     try:
                         if describe.run_describe(cfg, con, plog, stop=lambda: state["stop_describe"]):
                             organise(cfg, con, plog)
