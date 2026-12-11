@@ -8,6 +8,7 @@ from . import db
 
 CONTENT_FIELDS = {"description", "kind"}
 SIM_ONE, SIM_MANY, MARGIN = 0.85, 0.80, 0.03
+NEIGHBOURS = 5          # an example only pulls in files for which it is among their 5 closest files
 WORD = re.compile(r"[a-z][a-z0-9]{3,}")
 STOPWORDS = {"with", "from", "that", "this", "image", "photo", "picture", "shows", "showing", "text", "file",
              "white", "black", "background", "their", "there", "which", "about", "into", "over", "page"}
@@ -71,8 +72,27 @@ def example_targets(con, target_type, extra=None, exclude=None):
     return {t: (np.stack(vs), names) for t, (vs, names) in acc.items()}
 
 
-def nearest_target(vec, targets):
-    """(target, score, closest example name) when one target clearly wins, else None."""
+def neighbour_floor(con, k=NEIGHBOURS):
+    """{item_id: similarity of its k-th closest other file}. Document vectors sit close together, so a fixed
+    threshold matches far too much; an example must also be one of the file's own nearest neighbours."""
+    rows = con.execute("SELECT id, vec FROM items WHERE vec IS NOT NULL AND dup_of IS NULL").fetchall()
+    if len(rows) <= k:
+        return {}
+    mat = np.stack([db.from_blob(r[1]) for r in rows])
+    out = {}
+    for start in range(0, len(rows), 256):
+        sims = mat[start:start + 256] @ mat.T
+        for j in range(sims.shape[0]):
+            sims[j, start + j] = -1.0
+        kth = np.partition(sims, -k, axis=1)[:, -k]
+        for j, v in enumerate(kth):
+            out[rows[start + j][0]] = float(v)
+    return out
+
+
+def nearest_target(vec, targets, floor=None):
+    """(target, score, closest example name) when one target clearly wins, else None.
+    floor: the file's k-th nearest-neighbour similarity; the example must reach it."""
     if vec is None or not targets:
         return None
     scored = []
@@ -82,7 +102,7 @@ def nearest_target(vec, targets):
         scored.append((float(sims[k]), t, names[k], len(names)))
     scored.sort(reverse=True)
     best, t, name, n = scored[0]
-    if best < (SIM_MANY if n >= 3 else SIM_ONE):
+    if best < (SIM_MANY if n >= 3 else SIM_ONE) or (floor is not None and best < floor - 1e-6):
         return None
     if len(scored) > 1 and best - scored[1][0] < MARGIN:
         return None
@@ -92,6 +112,7 @@ def nearest_target(vec, targets):
 def preview(con, item_id, target_type, target):
     """Files that would also change if this file became an example for `target`."""
     targets = example_targets(con, target_type, extra=(item_id, target))
+    floors = neighbour_floor(con)
     out = []
     for r in con.execute("SELECT id, name, vec, kind_id, kind_source FROM items "
                          "WHERE vec IS NOT NULL AND dup_of IS NULL AND id<>?", (item_id,)):
@@ -105,7 +126,7 @@ def preview(con, item_id, target_type, target):
             if node and con.execute("SELECT 1 FROM item_topic_blocks WHERE item_id=? AND node_id=?",
                                     (r["id"], node)).fetchone():
                 continue
-        got = nearest_target(db.from_blob(r["vec"]), targets)
+        got = nearest_target(db.from_blob(r["vec"]), targets, floors.get(r["id"]))
         if got and got[0] == str(target):
             out.append({"id": r["id"], "name": r["name"], "current": r["kind_id"], "score": round(got[1], 3)})
     return out

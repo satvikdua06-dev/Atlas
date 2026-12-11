@@ -27,7 +27,7 @@ def resolve_category(item, rules, cat_examples):
                                       f"because the content says otherwise", True)
             return r["target"], "rule", f"your rule: {learning.describe_rule(r)}", False
     vec = item.get("_vec")
-    got = learning.nearest_target(vec, cat_examples) if vec is not None else None
+    got = learning.nearest_target(vec, cat_examples, item.get("_floor")) if vec is not None else None
     if got:
         return got[0], "example", f"similar to '{got[2]}', which you put here", False
     if auto:
@@ -46,10 +46,12 @@ def apply_categories(con):
     """Decide every file's category; returns counts per source."""
     rules = _rules(con)
     examples = learning.example_targets(con, "category")
+    floors = learning.neighbour_floor(con) if examples else {}
     counts = {"manual": 0, "rule": 0, "example": 0, "kind": 0, "conflicts": 0}
     for r in con.execute("SELECT * FROM items WHERE dup_of IS NULL").fetchall():
         item = dict(r)
         item["_vec"] = db.from_blob(item["vec"]) if item["vec"] is not None else None
+        item["_floor"] = floors.get(item["id"])
         kind_id, source, reason, conflict = resolve_category(item, rules, examples)
         counts[source] += 1
         counts["conflicts"] += int(conflict)

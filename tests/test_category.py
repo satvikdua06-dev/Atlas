@@ -114,3 +114,20 @@ def test_suggest_rule_falls_back_to_name_prefix(con, add_item):
     put(con, add_item, "IMG_20250505.jpg", kind_id="images.photos")
     r = learning.suggest_rule(con, a, "category", "images.photos")
     assert r["field"] in ("kind", "name") and r["basis"] in ("content", "name")
+
+
+def test_example_must_be_among_the_files_closest_neighbours(con, add_item):
+    # a dense crowd: every file is ~0.9 similar to the example, but each has 5+ closer neighbours of its own
+    rng = np.random.default_rng(0)
+    base = unit(1, 0, 0, 0, 0, 0)
+    ex = put(con, add_item, "example.pdf", vec=unit(1, 0.45, 0, 0, 0, 0))
+    crowd = []
+    for g in range(4):
+        centre = base + 0.35 * np.eye(6)[2 + g]
+        for k in range(6):
+            v = centre + 0.02 * rng.standard_normal(6)
+            crowd.append(put(con, add_item, f"c{g}{k}.pdf", vec=v / np.linalg.norm(v)))
+    twin = put(con, add_item, "twin.pdf", vec=unit(1, 0.46, 0.01, 0, 0, 0))
+    organise.set_category(con, ex, "work.reports", remember=True)
+    got = {g["id"] for g in learning.preview(con, ex, "category", "work.reports")}
+    assert twin in got and not (got & set(crowd))

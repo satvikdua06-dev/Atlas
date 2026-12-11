@@ -222,6 +222,7 @@ def apply_topic_rules_and_examples(con):
     con.execute("DELETE FROM item_topics WHERE source IN ('rule', 'example')")
     rules = [dict(r) for r in con.execute("SELECT * FROM rules WHERE enabled=1 AND target_type='topic'")]
     targets = learning.example_targets(con, "topic")
+    floors = learning.neighbour_floor(con) if targets else {}
     live = {r[0] for r in con.execute("SELECT id FROM nodes WHERE kind='topic'")}
     blocked = _blocked(con)
     n = 0
@@ -233,7 +234,7 @@ def apply_topic_rules_and_examples(con):
                 _add_member(con, item["id"], node, "rule", f"your rule: {learning.describe_rule(rule)}", blocked)
                 n += 1
         if item["vec"] is not None and targets:
-            got = learning.nearest_target(db.from_blob(item["vec"]), targets)
+            got = learning.nearest_target(db.from_blob(item["vec"]), targets, floors.get(item["id"]))
             if got and int(got[0]) in live:
                 _add_member(con, item["id"], int(got[0]), "example", f"similar to '{got[2]}', which you added", blocked)
                 n += 1
