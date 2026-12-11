@@ -140,6 +140,10 @@ def run_kinds(cfg, con, llm=None, progress=print, stop=lambda: False):
         set_meta(con, "kinds_list_version", ver)
         con.commit()
     rows = con.execute("SELECT * FROM items WHERE auto_kind IS NULL AND dup_of IS NULL ORDER BY id").fetchall()
+    try:
+        model_ok = llm.status()["chat"] if hasattr(llm, "status") else True
+    except Exception:
+        model_ok = False
     done = 0
     for r in rows:
         if stop():
@@ -149,6 +153,11 @@ def run_kinds(cfg, con, llm=None, progress=print, stop=lambda: False):
         subject = None
         if not got and it["category"] == "image":
             got = ("images.other", "waiting for the image description")
+        if not got and not model_ok:          # try again when the local AI is back; Unknown meanwhile
+            con.execute("UPDATE items SET kind_id=?, kind_source='kind', kind_reason='waiting for the local AI' "
+                        "WHERE id=? AND COALESCE(kind_source, 'kind') NOT IN ('manual', 'rule', 'example')",
+                        (headings.UNKNOWN, it["id"]))
+            continue
         if not got:
             mk = model_kind(llm, con, it, doc_description(con, it["id"]))
             if mk:

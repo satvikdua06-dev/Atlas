@@ -5,7 +5,9 @@ Usage:
   python run.py structure    find CIF/syllabus files, build subject/unit trees, place files
   python run.py serve        open the app at http://127.0.0.1:8765 (re-indexes every N minutes)
   python run.py ocr          read scanned / handwritten PDFs with the local vision model (Gemma 4)
-  python run.py all          index + structure + serve
+  python run.py organise     categories, topics, labels and links (after index/structure)
+  python run.py describe     describe images with the local vision model (Gemma 4)
+  python run.py all          index + structure + organise + serve
   python run.py search "query"
 """
 import sys
@@ -33,6 +35,14 @@ def main():
     if cmd in ("structure", "all"):
         from atlas.structure import build
         build(cfg, con, progress=log)
+    if cmd in ("organise", "organize", "all"):
+        from atlas.organise import organise
+        organise(cfg, con, progress=log)
+    if cmd == "describe":
+        from atlas.describe import run_describe
+        from atlas.organise import organise
+        if run_describe(cfg, con, progress=log):
+            organise(cfg, con, progress=log)
     if cmd == "ocr":
         from atlas.ocr import run_ocr
         from atlas.structure import build
