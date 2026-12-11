@@ -91,7 +91,7 @@ CREATE TABLE IF NOT EXISTS suggestions(id INTEGER PRIMARY KEY, kind TEXT, payloa
 
 NEW_COLUMNS = {
     "items": ["description TEXT", "main_subject TEXT", "kind_id TEXT", "kind_source TEXT", "kind_reason TEXT",
-              "describe_status TEXT"],
+              "describe_status TEXT", "auto_kind TEXT", "auto_reason TEXT"],
     "edges": ["reason TEXT"],
 }
 

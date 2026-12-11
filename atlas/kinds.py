@@ -118,6 +118,14 @@ def model_kind(llm, con, item, description):
     return out["kind"], str(out.get("reason") or "")[:200], str(out.get("main_subject") or "").strip()[:80]
 
 
+def set_auto_kind(con, item_id, kind_id, reason, subject=None):
+    """Record the automatic pick; it becomes the category unless the owner, a rule or an example decided."""
+    con.execute("UPDATE items SET auto_kind=?, auto_reason=?, main_subject=COALESCE(NULLIF(?, ''), main_subject) "
+                "WHERE id=?", (kind_id, reason, subject or "", item_id))
+    con.execute("UPDATE items SET kind_id=?, kind_source='kind', kind_reason=? WHERE id=? "
+                "AND COALESCE(kind_source, 'kind') NOT IN ('manual', 'rule', 'example')", (kind_id, reason, item_id))
+
+
 def run_kinds(cfg, con, llm=None, progress=print, stop=lambda: False):
     """Give every file without a category one: fixed rules first, then the local model, else Unknown.
     Hand-set categories are never touched; images waiting for their description get a provisional one."""
@@ -128,10 +136,10 @@ def run_kinds(cfg, con, llm=None, progress=print, stop=lambda: False):
     from .db import get_meta, set_meta
     ver = headings.list_version(con)
     if get_meta(con, "kinds_list_version") != ver:   # heading list changed: re-pick model choices
-        con.execute("UPDATE items SET kind_id=NULL WHERE kind_source='kind' AND kind_reason NOT LIKE 'image shows%'")
+        con.execute("UPDATE items SET auto_kind=NULL WHERE COALESCE(auto_reason, '') NOT LIKE 'image shows%'")
         set_meta(con, "kinds_list_version", ver)
         con.commit()
-    rows = con.execute("SELECT * FROM items WHERE kind_id IS NULL AND dup_of IS NULL ORDER BY id").fetchall()
+    rows = con.execute("SELECT * FROM items WHERE auto_kind IS NULL AND dup_of IS NULL ORDER BY id").fetchall()
     done = 0
     for r in rows:
         if stop():
@@ -147,8 +155,7 @@ def run_kinds(cfg, con, llm=None, progress=print, stop=lambda: False):
                 got, subject = (mk[0], mk[1]), mk[2]
         if not got:
             got = (headings.UNKNOWN, "no heading fits")
-        con.execute("UPDATE items SET kind_id=?, kind_source='kind', kind_reason=?, main_subject=COALESCE(?, main_subject)"
-                    " WHERE id=?", (got[0], got[1], subject or None, it["id"]))
+        set_auto_kind(con, it["id"], got[0], got[1], subject)
         done += 1
         if done % 25 == 0:
             con.commit()

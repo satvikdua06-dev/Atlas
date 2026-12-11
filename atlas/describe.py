@@ -10,7 +10,7 @@ import re
 
 from PIL import Image, ImageSequence
 
-from . import db, headings, vision
+from . import db, headings, kinds, vision
 
 try:
     import fitz
@@ -99,9 +99,8 @@ def _store(con, item, d, vec):
     desc = d["caption"] + (f" Text in image: {d['visible_text']}" if d["visible_text"] else "")
     con.execute("UPDATE items SET description=?, main_subject=COALESCE(NULLIF(?, ''), main_subject), "
                 "describe_status='done' WHERE id=?", (desc, d["main_subject"], item["id"]))
-    if d["kind"] and item["kind_source"] != "manual":
-        con.execute("UPDATE items SET kind_id=?, kind_source='kind', kind_reason=? WHERE id=?",
-                    (d["kind"], "image shows: " + d["caption"][:120], item["id"]))
+    if d["kind"]:
+        kinds.set_auto_kind(con, item["id"], d["kind"], "image shows: " + d["caption"][:120])
     for r in con.execute("SELECT id FROM chunks WHERE item_id=? AND seq>0", (item["id"],)).fetchall():
         con.execute("DELETE FROM chunks_fts WHERE rowid=?", (r[0],))
         con.execute("DELETE FROM chunks WHERE id=?", (r[0],))
