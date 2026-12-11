@@ -12,7 +12,7 @@ from collections import Counter, defaultdict
 
 import numpy as np
 
-from . import db
+from . import db, topics
 from .indexer import rebuild_item_fts
 from .llm import LLM, LLMError
 from .textutil import STOP, UNIT_RE, name_tokens, squash, to_int, units_in, words
@@ -485,7 +485,8 @@ def build(cfg, con, progress=print):
     st = llm.status()
     if not st["chat"]:
         progress(f"Chat model '{cfg['chat_model']}' not available - using rule-based structure only.")
-    con.execute("DELETE FROM nodes")
+    con.execute("DELETE FROM nodes WHERE kind<>'topic'")      # topics (and the owner's choices) survive rebuilds
+    con.execute("UPDATE nodes SET parent=NULL WHERE kind='topic'")
     con.execute("DELETE FROM edges WHERE kind IN ('similar')")
     con.execute("UPDATE items SET node_id=NULL, place_conf=NULL, place_reason=NULL, is_anchor=0")
     con.commit()
@@ -562,6 +563,9 @@ def build(cfg, con, progress=print):
     clusters = cluster_rest(cfg, con, llm, st["chat"], progress)
     attach_clusters(cfg, con, subj_list, progress)
     place_by_folder(con, subj_list, progress)
+    n_sugg = topics.suggest_root_clusters(con)   # groups outside courses become suggestions, not topics
+    if n_sugg:
+        progress(f"Turned {n_sugg} content groups outside courses into topic suggestions")
     # 4. similarity edges
     n_edges = similarity_edges(cfg, con)
     rebuild_item_fts(con)
