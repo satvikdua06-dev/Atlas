@@ -67,3 +67,91 @@ def rule_kind(item, preflight):
         except Exception:
             pass
     return None
+
+
+# ---------------------------------------------------------------- the local model picks a heading
+BROAD = {"code-project": "code", "game-mod": "other", "tool": "other", "dataset": "other", "folder": "other"}
+SYSTEM = ("You sort files into a fixed list of headings. Choose by what the file is USED FOR; its format "
+          "and how it was made do not decide. Use the includes/excludes notes. Answer with one heading id from "
+          "the list, a short reason, and the file's main subject as a short noun phrase (a brand, project, "
+          "organisation, course or topic, e.g. 'ONGC', 'binary exponential backoff'); empty if none.")
+
+
+def broad_of(item):
+    return BROAD.get(item.get("category"), item.get("category") or "other")
+
+
+def doc_description(con, item_id, limit=600):
+    """What the file says or is, without a model call: folder, size, and the start of its extracted text."""
+    it = con.execute("SELECT name, rel, size, category FROM items WHERE id=?", (item_id,)).fetchone()
+    folder = "/".join(it["rel"].replace("\\", "/").split("/")[:-1]) or "(top level)"
+    text = " ".join(r[0] for r in con.execute(
+        "SELECT text FROM chunks WHERE item_id=? AND seq>0 ORDER BY seq LIMIT 3", (item_id,)))
+    text = " ".join(text.split())[:limit]
+    size = f"{(it['size'] or 0) / 1e6:.1f} MB" if (it["size"] or 0) >= 1e6 else f"{(it['size'] or 0) // 1000} KB"
+    return f"Folder: {folder}. Size: {size}." + (f" Text: {text}" if text else " (no readable text)")
+
+
+def model_kind(llm, con, item, description):
+    """(heading_id, reason, main_subject) chosen by the local model from the allowed headings, or None."""
+    cands = headings.candidates(con, broad_of(item))
+    if not cands:
+        return None
+    ids = [h["id"] for h in cands]
+    lines = []
+    for h in cands:
+        extra = "; ".join(x for x in (("includes " + ", ".join(h["includes"])) if h["includes"] else "",
+                                      ("not " + ", ".join(h["excludes"])) if h["excludes"] else "") if x)
+        lines.append(f"{h['id']}: {h['name']} - {h['description']}" + (f" ({extra})" if extra else ""))
+    schema = {"type": "object", "additionalProperties": False, "required": ["kind", "reason", "main_subject"],
+              "properties": {"kind": {"type": "string", "enum": ids}, "reason": {"type": "string"},
+                             "main_subject": {"type": "string"}}}
+    msgs = [{"role": "system", "content": SYSTEM + f" [heading list {headings.list_version(con)}]"},
+            {"role": "user", "content": "Headings:\n" + "\n".join(lines) +
+             f"\n\nFile: {item['name']}\n{description}"}]
+    try:
+        out = llm.chat_json(msgs, schema, max_tokens=200)
+    except Exception:
+        return None
+    if not isinstance(out, dict) or out.get("kind") not in ids:
+        return None
+    return out["kind"], str(out.get("reason") or "")[:200], str(out.get("main_subject") or "").strip()[:80]
+
+
+def run_kinds(cfg, con, llm=None, progress=print, stop=lambda: False):
+    """Give every file without a category one: fixed rules first, then the local model, else Unknown.
+    Hand-set categories are never touched; images waiting for their description get a provisional one."""
+    from . import preflight as pf
+    if llm is None:
+        from .llm import LLM
+        llm = LLM(cfg, con)
+    from .db import get_meta, set_meta
+    ver = headings.list_version(con)
+    if get_meta(con, "kinds_list_version") != ver:   # heading list changed: re-pick model choices
+        con.execute("UPDATE items SET kind_id=NULL WHERE kind_source='kind' AND kind_reason NOT LIKE 'image shows%'")
+        set_meta(con, "kinds_list_version", ver)
+        con.commit()
+    rows = con.execute("SELECT * FROM items WHERE kind_id IS NULL AND dup_of IS NULL ORDER BY id").fetchall()
+    done = 0
+    for r in rows:
+        if stop():
+            break
+        it = dict(r)
+        got = rule_kind(it, pf.check(it["path"], it["name"]) if it["kind"] == "file" else None)
+        subject = None
+        if not got and it["category"] == "image":
+            got = ("images.other", "waiting for the image description")
+        if not got:
+            mk = model_kind(llm, con, it, doc_description(con, it["id"]))
+            if mk:
+                got, subject = (mk[0], mk[1]), mk[2]
+        if not got:
+            got = (headings.UNKNOWN, "no heading fits")
+        con.execute("UPDATE items SET kind_id=?, kind_source='kind', kind_reason=?, main_subject=COALESCE(?, main_subject)"
+                    " WHERE id=?", (got[0], got[1], subject or None, it["id"]))
+        done += 1
+        if done % 25 == 0:
+            con.commit()
+            progress(f"Categorised {done}/{len(rows)} files")
+    con.commit()
+    return done
