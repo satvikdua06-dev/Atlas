@@ -72,12 +72,48 @@ CREATE TABLE IF NOT EXISTS ocr_pages(
 """
 
 
+ORGANISER_SCHEMA = """
+CREATE TABLE IF NOT EXISTS headings(id TEXT PRIMARY KEY, grp TEXT, name TEXT, description TEXT,
+  hidden INTEGER DEFAULT 0, user_added INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS labels(item_id INTEGER, dim TEXT, value TEXT, source TEXT,
+  PRIMARY KEY(item_id, dim, value));
+CREATE TABLE IF NOT EXISTS item_topics(item_id INTEGER, node_id INTEGER, source TEXT, reason TEXT,
+  PRIMARY KEY(item_id, node_id));
+CREATE INDEX IF NOT EXISTS ix_item_topics_node ON item_topics(node_id);
+CREATE TABLE IF NOT EXISTS item_topic_blocks(item_id INTEGER, node_id INTEGER, PRIMARY KEY(item_id, node_id));
+CREATE TABLE IF NOT EXISTS examples(item_id INTEGER, target_type TEXT, target TEXT, created REAL,
+  PRIMARY KEY(item_id, target_type, target));
+CREATE TABLE IF NOT EXISTS rules(id INTEGER PRIMARY KEY, target_type TEXT, target TEXT, field TEXT, op TEXT,
+  value TEXT, basis TEXT, enabled INTEGER DEFAULT 1, created REAL);
+CREATE TABLE IF NOT EXISTS suggestions(id INTEGER PRIMARY KEY, kind TEXT, payload TEXT, status TEXT DEFAULT 'open',
+  created REAL);
+"""
+
+NEW_COLUMNS = {
+    "items": ["description TEXT", "main_subject TEXT", "kind_id TEXT", "kind_source TEXT", "kind_reason TEXT",
+              "describe_status TEXT"],
+    "edges": ["reason TEXT"],
+}
+
+
+def migrate(con):
+    """Bring an existing index up to the current schema in place (adds tables and columns, never drops)."""
+    con.executescript(ORGANISER_SCHEMA)
+    for table, columns in NEW_COLUMNS.items():
+        have = {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
+        for col in columns:
+            if col.split()[0] not in have:
+                con.execute(f"ALTER TABLE {table} ADD COLUMN {col}")
+    con.commit()
+
+
 def connect(path):
     con = sqlite3.connect(path, check_same_thread=False, timeout=60)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("PRAGMA synchronous=NORMAL")
     con.executescript(SCHEMA)
+    migrate(con)
     return con
 
 
