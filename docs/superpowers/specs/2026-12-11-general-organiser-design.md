@@ -10,14 +10,16 @@ sits in type buckets: all 191 images, 42 audio, 23 video, 68 archives, 82 code f
 
 The owner remembers files by **what they show or say**: "the ONGC logo I generated", "the PDF about
 binary exponential backoff". Atlas should become a general organiser built on that:
-every file gets a plain-language description, a home heading, labels, and visible connections to related
-files, and the owner can correct placements and have Atlas learn from the corrections.
+every file gets a plain-language description, a category, the topics it belongs to, labels, and visible
+connections to related files, and the owner can correct placements and have Atlas learn from the corrections.
 
 ## 2. Goals, non-goals, anti-goals
 
 **Goals**
-- Every file has exactly **one home**: a topic (a course and its units, or something like "ONGC") if it
-  belongs to one, otherwise a **kind heading** from a fixed list, otherwise **Unsorted**.
+- Every file has exactly **one category**: a **kind heading** from a fixed list ("Logos & brand assets"),
+  or *Unknown files* if none fits.
+- Every file is also in **zero or more topics**: a course and its unit, or something like "ONGC". A file
+  shows up in **all** of its places at once: the ONGC logo is under *ONGC* and under *Logos & brand assets*.
 - Every file has a **description** of its content. Images get one from the local vision model.
 - Every file has **labels**: kind, format, origin, characteristics and status.
 - Every file shows **connections** to other files, each with a reason.
@@ -53,18 +55,20 @@ files, and the owner can correct placements and have Atlas learn from the correc
 
 **Learning from corrections** (decided by the owner: 1 + 2)
 1. **Examples (chosen).** A moved file becomes an example. New files that closely resemble an example (by the
-   existing meaning-vectors) go to the same home. This works from the first correction, is instant, and
+   existing meaning-vectors) go to the same place. This works from the first correction, is instant, and
    explains itself ("similar to `club logo.png`, which you put in Logos").
 2. **Rules (chosen, as an option).** Ticking "always" saves a rule. Rules can be **content-based**
    ("description mentions logo → Logos") or **name-based** ("name starts with IMG → Photos").
 3. A trained classifier (scikit-learn). Rejected: it's a black box, needs many corrections and adds a
    dependency.
 
-**Structure** (decided by the owner): topic-first ("A"). Files about the same thing are grouped together
-whatever their type, with the kind heading as the fallback and the kind also shown as a label.
+**Structure** (decided by the owner): files about the same thing are grouped into topics whatever their
+type ("A"), **and** every file is also listed under its category. The two complement each other: a file
+is never forced to choose between what it's about and what it is.
 
 **Rule vs content conflict** (decided by the owner): content wins over a name-based rule and the conflict
-is flagged for review. Content-based rules apply directly. Hand-placed files are never moved by anything.
+is flagged for review. Content-based rules apply directly. Anything the owner set by hand is never changed by
+anything. Because topics and categories no longer compete, a conflict is only ever about the category.
 
 **Heading list** (decided by the owner, after an outside review): classify by **purpose**. Format and
 origin become labels. The list is fixed, with IDs and definitions, and the model chooses from it and never
@@ -76,13 +80,13 @@ invents headings.
 
 | Layer | What it is | Example for `ChatGPT Image Jul 22 … .png` |
 |---|---|---|
-| Home | Exactly one place in the tree | Topic **ONGC** |
-| Kind | Which fixed heading it would fall under | Images & graphics › Logos & brand assets |
+| Category | Exactly one fixed heading | Images & graphics › Logos & brand assets |
+| Topics | Zero or more | **ONGC** |
 | Labels | Format, origin, characteristics, status | PNG · AI-generated |
 | Connections | Other files and why | ONGC_proposal.pdf (mentions ONGC) |
 | Smart views | Virtual collections it appears in | All logos · AI-generated |
 
-Kind is decided for **every** file, even ones whose home is a topic.
+The file is listed in the tree under its category **and** under each of its topics.
 
 ### 5.2 Headings (the fixed kind list)
 
@@ -142,7 +146,7 @@ Runs after indexing, incrementally. Each step stops for a file once it has what 
 
 **0. Preflight (before anything is read)**
 - **Protected:** today's secret-name rules, plus a content sniff for unmistakable markers (`-----BEGIN … PRIVATE
-  KEY-----`, `.kdbx`, wallet/keystore files) → home *Protected files*. Name only: no text, vectors, captions
+  KEY-----`, `.kdbx`, wallet/keystore files) → category *Protected files*, no topics. Name only: no text, vectors, captions
   or model calls. Today's purge of already-stored text stays.
 - **Incomplete downloads** (`.crdownload`, `.part`, `.tmp`, `.download`) → *Incomplete downloads*, not read.
 
@@ -170,25 +174,27 @@ Runs after indexing, incrementally. Each step stops for a file once it has what 
   ~500 documents ≈ 15 min one-time, in the background.
 - If nothing fits → *Unknown files*.
 
-**3. Home.** The first rule that applies wins:
-1. **Hand-placed** (pinned) → stays.
-2. **Content-based rule** matches → its target.
-3. **Name-based rule** matches → its target, **unless** the content clearly says otherwise (the file belongs
-   to a topic, or its kind comes from the image/description and differs from what the rule implies). Then
-   content wins, and the file gets *rule conflict* + *needs review* and appears in the Needs review list
-   with [Keep] / [Follow my rule].
-4. **Learned example:** the file's vector is close to an example's (cosine ≥ 0.85, or ≥ 0.80 when the target
-   has 3+ examples) and that target beats every other target by ≥ 0.03 → that target. Reason: "similar to
-   X, which you put in Y".
-5. **Topic** (course/unit by the existing CIF rules, or an entity topic, see 5.5).
-   *Builder's call:* a learned example beats a topic, because it's something the owner taught. If the owner
-   taught "logos → Logos", a new ONGC logo goes to Logos and is still connected to the ONGC topic. Course
-   placements by the CIF rules (section numbers, "Unit 3" in the name, folder) are explicit evidence and
-   beat examples.
-6. **Kind heading.**
-7. **Unsorted** (Unknown files).
+**3. Category** (exactly one). The first that applies wins:
+1. **Set by hand** → stays.
+2. **Content-based rule** with a category target matches → its target.
+3. **Name-based rule** matches → its target, **unless** the content clearly implies a different category
+   (from the image description or the document). Then content wins, and the file gets *rule conflict* +
+   *needs review* and appears in the Needs review list with [Keep] / [Follow my rule].
+4. **Learned example:** the file's vector is close to category examples (cosine ≥ 0.85, or ≥ 0.80 when the
+   category has 3+ examples) and that category beats every other by ≥ 0.03. Reason: "similar to X, which
+   you put in Y".
+5. **Kind** from step 2 (deterministic or chosen by the model).
+6. **Unknown files.**
 
-Duplicates follow their original. Versions stay where they're placed and are linked.
+**4. Topics** (zero or more, all of these are added together):
+- **Courses/units** by the existing CIF rules (one course, and one unit or course level, as now).
+- **Entity topics** (5.5) whose subject this file has.
+- **Topic rules** ("anything about ONGC → ONGC") and **topic examples** (same similarity test as above,
+  per topic).
+- Topics the owner **added by hand** stay. Topics the owner **removed by hand** are never re-added for that
+  file.
+
+Duplicates follow their original. Versions are linked and placed on their own.
 
 ### 5.5 Topics
 
@@ -196,6 +202,7 @@ Duplicates follow their original. Versions stay where they're placed and are lin
 - **Entity topics** (like "ONGC") replace today's "auto groups" and "personal documents" groups:
   - Each described file yields a `main_subject` (Gemma for images; for documents, Qwen in the same call that
     picks the kind). Subjects are normalised (case, plurals, known abbreviations).
+  - A file can belong to **several** topics (a report comparing ONGC and IOCL), each needing its own evidence.
   - A topic is **created** only when ≥ 2 files share a specific subject **and** they are not just versions
     or copies of one file **and** the subject is not generic (a stop-list: "notes", "report", "image",
     "document", "assignment"…, plus words common across many unrelated files).
@@ -204,7 +211,7 @@ Duplicates follow their original. Versions stay where they're placed and are lin
     accepts, renames or dismisses it.
   - A topic larger than 40 files is not created automatically; it becomes a suggestion to split or confirm.
   - Course-related entity topics attach under their course, as auto groups do today.
-- Resumes, ID scans and similar files now go to their kind headings (Records & administration) instead of
+- Resumes, ID scans and similar files now go to their categories (Records & administration) instead of
   the "Personal documents" groups.
 
 ### 5.6 Connections
@@ -216,7 +223,7 @@ Stored in the existing `edges` table, each with a `reason` text. Types:
 | Duplicate | same sha1 (exists) | details panel, Duplicates view |
 | Version | normalised name, e.g. `v6` / `v7_final` (exists) | details panel, network |
 | Same series | name stem + running number or suffix (`april_36h11-0…6`, `bob_front/profile/hero`) | details panel, network |
-| Same topic | shared home topic | network (implicit) |
+| Same topic | a shared topic | network (implicit) |
 | Mentions | a file's text or description names another file's topic/main subject or file stem | details panel, network |
 | Similar content | vector similarity (exists, ≥ 0.82, top 3) | details panel, network ("content links") |
 | Downloaded together | same folder, modified within 2 minutes, **and** some content similarity (≥ 0.6) | details panel only |
@@ -225,8 +232,11 @@ The details panel lists up to 10 connections, strongest first, each with its rea
 
 ### 5.7 Corrections, learning and rules (interface)
 
-In the details panel, **Move to…** opens a picker of topics, kind headings and "New topic…". After choosing:
-- The file is **pinned** there (label *manually placed*).
+In the details panel there are two controls:
+- **Category: [Logos & brand assets ▾]** to change the one category.
+- **Topics: [ONGC ×] [+ add topic]** to add to an existing or new topic, or remove from one.
+
+Any change by hand is kept for good (label *manually placed*). After a change:
 - ☐ **Remember for similar files:** adds it as an example. Before saving, Atlas shows "This would also move
   N files" with the list, which the owner can untick one by one.
 - ☐ **Always (make a rule):** Atlas proposes a rule from the strongest clue, content first:
@@ -253,18 +263,23 @@ Smart views
   Needs review (6) · Recently downloaded · Duplicates · Versions
   Handwritten notes · All logos · AI-generated
 ```
-- A file appears in exactly one place under Topics/Categories. Smart views are filters and can overlap.
-- **Network view:** topics and groups are hubs, files are dots, and connections are lines (as now, with the new
-  connection types).
-- **Details panel:** home and reason, kind, labels, description (with the image caption), connections, Move to….
+- A file appears under its category **and** under each of its topics. Smart views are filters too.
+- Counts on groups count distinct files; "All files" shows the total once.
+- **Network view:** topics and category groups are hubs and files are dots. A file in a topic sits in that
+  topic's cluster with a line to its category hub. A file in several topics has a line to each. Connections
+  are lines as now, with the new connection types.
+- **Details panel:** category and topics (with reasons), labels, description (with the image caption),
+  connections, and the Category/Topics controls.
 
 ### 5.9 Data model changes (SQLite, migrated in place)
 
-- `items`: + `description TEXT`, `main_subject TEXT`, `kind_id TEXT`, `home_source TEXT`
-  (pinned|rule|example|topic|kind|unsorted), `pinned_target TEXT`.
-- New tables: `headings` (owner edits/additions over the shipped JSON), `labels`, `examples(item_id, target,
-  created)`, `rules(id, target, field, op, value, basis, enabled, created)`, `suggestions(id, kind, payload,
-  status)`.
+- `items`: + `description TEXT`, `main_subject TEXT`, `kind_id TEXT` (the category), `kind_source TEXT`
+  (manual|rule|example|kind|unknown), `kind_reason TEXT`. `node_id` stays for the course/unit placement.
+- New tables: `headings` (owner edits/additions over the shipped JSON), `labels`,
+  `item_topics(item_id, node_id, source, reason)` (source: manual|rule|example|entity),
+  `item_topic_blocks(item_id, node_id)` (topics the owner removed), `examples(item_id, target_type, target,
+  created)`, `rules(id, target_type, target, field, op, value, basis, enabled, created)` (target_type:
+  category|topic), `suggestions(id, kind, payload, status)`.
 - `nodes` gains kind `topic` (entity topics); `cluster` and `personal` nodes are migrated: personal → kind
   headings, cluster → suggestions (or topics where a clear shared subject exists).
 - Item vectors already exist; images get one from their caption.
@@ -287,10 +302,12 @@ Smart views
 
 ## 7. How we'll know it worked
 
-- 0 files left in raw type buckets: every file has a home and a kind.
+- 0 files left in raw type buckets: every file has a category.
 - Unsorted under ~5% of files.
 - A rebuild-and-compare report on the owner's real index shows no course placements regressed.
-- Spot check of 50 random non-course files: the home makes sense for ≥ 45.
+- Spot check of 50 random non-course files: the category and topics make sense for ≥ 45.
 - "the ONGC logo I generated"-style searches find images by what they show.
-- Moving one file with "remember" places at least the obvious look-alikes; a name rule vs content conflict
-  shows up in Needs review.
+- Changing one file's category with "remember" moves at least the obvious look-alikes; adding a file to a
+  topic with "remember" adds its obvious look-alikes; a name rule vs content conflict shows up in Needs
+  review.
+- The ONGC logo shows under both *ONGC* and *Logos & brand assets*.
