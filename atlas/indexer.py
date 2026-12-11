@@ -45,6 +45,7 @@ def index(cfg, con, progress=print, do_embed=True):
 
     existing = {r["path"]: r for r in con.execute("SELECT id, path, size, mtime FROM items")}
     seen, changed = set(), 0
+    new_by_sha = {}
     for i, e in enumerate(entries):
         seen.add(e["path"])
         old = existing.get(e["path"])
@@ -60,13 +61,16 @@ def index(cfg, con, progress=print, do_embed=True):
             item_id = old["id"]
             db.delete_item_content(con, item_id)
             con.execute("""UPDATE items SET rel=?, name=?, kind=?, ext=?, size=?, mtime=?, sha1=?, category=?,
-                           pages=?, text_chars=?, needs_ocr=?, note=?, embedded=0, vec=NULL WHERE id=?""",
+                           pages=?, text_chars=?, needs_ocr=?, note=?, embedded=0, vec=NULL, auto_kind=NULL,
+                           auto_reason=NULL, main_subject=NULL, description=NULL, describe_status=NULL WHERE id=?""",
                         vals + (item_id,))
         else:
             cur = con.execute("""INSERT INTO items(rel, name, kind, ext, size, mtime, sha1, category, pages,
                                  text_chars, needs_ocr, note, path) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                               vals + (e["path"],))
             item_id = cur.lastrowid
+            if sha:
+                new_by_sha.setdefault(sha, item_id)
         rows = [(item_id, 0, 0, _header(e))] + [(item_id, k + 1, p, t) for k, (p, t) in enumerate(chunks)]
         for r in rows:
             cid = con.execute("INSERT INTO chunks(item_id, seq, page, text) VALUES(?,?,?,?)", r).lastrowid
@@ -84,6 +88,10 @@ def index(cfg, con, progress=print, do_embed=True):
         changed += purged
     removed = [r["id"] for p, r in existing.items() if p not in seen]
     for item_id in removed:
+        old = con.execute("SELECT sha1, kind_id, kind_source, kind_reason FROM items WHERE id=?", (item_id,)).fetchone()
+        if old and old["sha1"] and old["sha1"] in new_by_sha:      # moved / renamed: keep the owner's corrections
+            carry_corrections(con, item_id, new_by_sha[old["sha1"]], old)
+        forget_owner_rows(con, item_id)
         db.delete_item_content(con, item_id)
         con.execute("DELETE FROM items WHERE id=?", (item_id,))
         con.execute("DELETE FROM edges WHERE a=? OR b=?", (item_id, item_id))
@@ -98,6 +106,25 @@ def index(cfg, con, progress=print, do_embed=True):
     db.bump_version(con)
     progress(f"Index ready in {time.time() - t0:.0f}s")
     return changed + len(removed)
+
+
+def carry_corrections(con, old_id, new_id, old):
+    if old["kind_source"] == "manual":
+        con.execute("UPDATE items SET kind_id=?, kind_source='manual', kind_reason=? WHERE id=?",
+                    (old["kind_id"], old["kind_reason"], new_id))
+    con.execute("INSERT OR IGNORE INTO labels SELECT ?, dim, value, source FROM labels WHERE item_id=? AND source='manual'",
+                (new_id, old_id))
+    con.execute("INSERT OR IGNORE INTO item_topics SELECT ?, node_id, source, reason FROM item_topics "
+                "WHERE item_id=? AND source='manual'", (new_id, old_id))
+    con.execute("INSERT OR IGNORE INTO item_topic_blocks SELECT ?, node_id FROM item_topic_blocks WHERE item_id=?",
+                (new_id, old_id))
+    con.execute("INSERT OR IGNORE INTO examples SELECT ?, target_type, target, created FROM examples WHERE item_id=?",
+                (new_id, old_id))
+
+
+def forget_owner_rows(con, item_id):
+    for t in ("labels", "item_topics", "item_topic_blocks", "examples"):
+        con.execute(f"DELETE FROM {t} WHERE item_id=?", (item_id,))
 
 
 def purge_secrets(con):

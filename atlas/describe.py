@@ -76,10 +76,7 @@ def describe_image(cfg, path, candidates):
     ids = [h["id"] for h in candidates]
     lines = "\n".join(f"{h['id']}: {h['name']} - {h['description']}"
                       + (f" (e.g. {', '.join(h['includes'][:4])})" if h["includes"] else "") for h in candidates)
-    try:
-        d = _parse(vision.ask_image(cfg, jpeg, PROMPT + lines, 300))
-    except vision.VisionError:
-        return None
+    d = _parse(vision.ask_image(cfg, jpeg, PROMPT + lines, 300))   # VisionError (model down) goes to the caller
     if not d:
         return None
     kind = d.get("kind")
@@ -89,10 +86,13 @@ def describe_image(cfg, path, candidates):
 
 
 def pending(con):
-    return con.execute(
+    from . import preflight
+    rows = con.execute(
         "SELECT * FROM items WHERE category='image' AND kind='file' AND dup_of IS NULL "
         "AND (describe_status IS NULL OR describe_status='pending') "
-        "AND COALESCE(kind_id, '') NOT IN (?, 'images.icons') ORDER BY mtime DESC", (headings.PROTECTED,)).fetchall()
+        "AND COALESCE(kind_id, '') NOT IN (?, 'images.icons') AND COALESCE(auto_kind, '')<>? ORDER BY mtime DESC",
+        (headings.PROTECTED, headings.PROTECTED)).fetchall()
+    return [r for r in rows if preflight.check(r["path"], r["name"]) != "protected"]
 
 
 def _store(con, item, d, vec):
@@ -135,10 +135,14 @@ def run_describe(cfg, con, progress=print, stop=lambda: False, embed=None):
             hit = con.execute("SELECT value FROM llm_cache WHERE key=?", (key,)).fetchone()
             d = json.loads(hit[0]) if hit else None
             if d is None:
-                if not swapped:
-                    vision.swap_to_vision(cfg, progress)
-                    swapped = True
-                d = describe_image(cfg, item["path"], cands)
+                try:
+                    if not swapped:
+                        swapped = True                 # restore the chat model even if loading Gemma fails
+                        vision.swap_to_vision(cfg, progress)
+                    d = describe_image(cfg, item["path"], cands)
+                except vision.VisionError as e:
+                    progress(f"Vision model unavailable ({e}); the remaining images stay waiting and will be tried later")
+                    break
                 if d:
                     con.execute("INSERT OR REPLACE INTO llm_cache(key, value) VALUES(?, ?)", (key, json.dumps(d)))
             if d:

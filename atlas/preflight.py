@@ -20,8 +20,9 @@ SECRET_NAME = re.compile(
 SECRET_CONTENT = re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----|-----BEGIN PGP PRIVATE KEY BLOCK-----")
 
 
-def check(path, name):
-    """'protected', 'incomplete' or None. Reads at most the first 4 KB of the file."""
+def check(path, name, deep=False):
+    """'protected', 'incomplete' or None. Reads the first 4 KB of the file, or the first 2 MB when deep (used
+    before extracting text, so a key pasted further down a notes file is still caught)."""
     low = name.lower()
     if low.endswith(INCOMPLETE_EXT):
         return "incomplete"
@@ -29,7 +30,7 @@ def check(path, name):
         return "protected"
     try:
         with open(path, "rb") as f:
-            head = f.read(4096)
+            head = f.read(2_000_000 if deep else 4096)
     except OSError:
         return None
     if SECRET_CONTENT.search(head):

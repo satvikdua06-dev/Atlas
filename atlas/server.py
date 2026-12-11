@@ -200,7 +200,8 @@ def make_server(cfg, log, initial_scan=False):
                     return self._send(200, {"started": run_job(ocr=True)})
                 if u.path == "/api/category":
                     return self._send(200, eng.organiser("set_category", int(body["item"]), body["kind_id"],
-                                                         remember=bool(body.get("remember")), rule=body.get("rule")))
+                                                         remember=bool(body.get("remember")), rule=body.get("rule"),
+                                                         exclude=[int(x) for x in body.get("exclude") or []]))
                 if u.path == "/api/topics":
                     return self._send(200, eng.organiser("set_topics", int(body["item"]), body.get("add") or [],
                                                          [int(x) for x in body.get("remove") or []],

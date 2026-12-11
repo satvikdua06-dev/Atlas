@@ -203,3 +203,11 @@ def test_stop_pressed_before_image_step_is_kept(tmp_path, monkeypatch):
         assert seen.get("stop_sent") and seen.get("stopped", True) is True   # skipped, or told to stop at once
     finally:
         server.shutdown()
+
+
+def test_unticked_lookalikes_keep_their_category(api):
+    call, ids, con = api
+    out = call("/api/category", {"item": ids["logo"], "kind_id": "images.logos", "remember": True,
+                                 "exclude": [ids["badge"]]})
+    assert ids["badge"] not in out["moved"]
+    assert con.execute("SELECT kind_id FROM items WHERE id=?", (ids["badge"],)).fetchone()[0] == "images.other"

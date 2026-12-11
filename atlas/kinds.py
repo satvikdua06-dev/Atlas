@@ -46,7 +46,8 @@ SYLLABUS_NAME = re.compile(r"(?i)(syllabus|course[ _-]?outline|(^|[^a-z])cif([^a
 
 def rule_kind(item, preflight):
     """(heading_id, reason) when the format alone decides, else None."""
-    if preflight == "protected":
+    note = item.get("note") or ""
+    if preflight == "protected" or note.startswith(("skipped (looks like a secret", "not read (looks like a secret")):
         return headings.PROTECTED, "looks like a password, key or credential file"
     if preflight == "incomplete":
         return headings.INCOMPLETE, "download didn't finish"
@@ -165,6 +166,7 @@ def run_kinds(cfg, con, llm=None, progress=print, stop=lambda: False):
             con.execute("UPDATE items SET kind_id=?, kind_source='kind', kind_reason='waiting for the local AI' "
                         "WHERE id=? AND COALESCE(kind_source, 'kind') NOT IN ('manual', 'rule', 'example')",
                         (headings.UNKNOWN, it["id"]))
+            con.commit()
             continue
         if not got:
             mk = model_kind(llm, con, it, doc_description(con, it["id"]))
@@ -173,9 +175,9 @@ def run_kinds(cfg, con, llm=None, progress=print, stop=lambda: False):
         if not got:
             got = (headings.UNKNOWN, "no heading fits")
         set_auto_kind(con, it["id"], got[0], got[1], subject)   # subject is None unless the model answered
+        con.commit()                     # never hold the write lock while waiting for the next model answer
         done += 1
         if done % 25 == 0:
-            con.commit()
             progress(f"Categorised {done}/{len(rows)} files")
     con.commit()
     return done

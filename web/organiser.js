@@ -94,20 +94,14 @@ async function teach(d, type, target, label) {
     const rule = $("#t-rule").checked && $("#r-value").value.trim()
       ? { field: $("#r-field").value, op: $("#r-op").value, value: $("#r-value").value.trim() } : null;
     let topicId = target;
-    if (type === "category") await api("/api/category", { item: d.id, kind_id: target, remember, rule });
+    const unticked = remember ? [...document.querySelectorAll("#t-prev input:not(:checked)")].map((x) => +x.dataset.pid) : [];
+    if (type === "category") await api("/api/category", { item: d.id, kind_id: target, remember, rule, exclude: unticked });
     else {
       const out = await api("/api/topics", { item: d.id, add: [target], remove: [], remember });
       topicId = out.added && out.added[0];
       if (rule && topicId) await api("/api/rules", { action: "create", rule: { ...rule, target_type: "topic", target: topicId } });
     }
-    if (remember) {   // files the owner unticked keep their place: pin them where they are
-      const unticked = [...document.querySelectorAll("#t-prev input:not(:checked)")].map((x) => +x.dataset.pid);
-      for (const id of unticked) {
-        const it = await api("/api/item?id=" + id);
-        if (type === "category") await api("/api/category", { item: id, kind_id: it.category.id, remember: false });
-        else await api("/api/topics", { item: id, add: [], remove: [topicId] });
-      }
-    }
+    if (type === "topic") for (const id of unticked) await api("/api/topics", { item: id, add: [], remove: [topicId] });
     after(d.id);
   };
 }

@@ -162,7 +162,7 @@ def extract(entry, cfg):
     try:
         if entry["kind"] == "bundle":
             return _bundle(entry)
-        pre = preflight.check(path, entry["name"])
+        pre = preflight.check(path, entry["name"], deep=True)
         if pre == "protected":
             return [], {"note": "skipped (looks like a secret/credential file)"}
         if pre == "incomplete":

@@ -14,6 +14,8 @@ def _rules(con, target_type="category"):
 
 def resolve_category(item, rules, cat_examples):
     """(kind_id, source, reason, conflict) for one item."""
+    if item.get("auto_kind") in (headings.PROTECTED, headings.INCOMPLETE):   # never overridden by anything
+        return item["auto_kind"], "kind", item.get("auto_reason") or "protected", False
     if item.get("kind_source") == "manual" and item.get("kind_id"):
         return item["kind_id"], "manual", item.get("kind_reason") or "set by you", False
     auto, auto_reason = item.get("auto_kind"), item.get("auto_reason") or ""

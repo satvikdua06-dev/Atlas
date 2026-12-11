@@ -172,7 +172,11 @@ def build_topics(con):
     for r in con.execute("SELECT item_id, node_id FROM item_topics WHERE source='entity'").fetchall():
         if (r[0], r[1]) not in want:
             con.execute("DELETE FROM item_topics WHERE item_id=? AND node_id=?", (r[0], r[1]))
-    con.execute("DELETE FROM nodes WHERE kind='topic' AND id NOT IN (SELECT node_id FROM item_topics)")
+    # keep a topic the owner's choices still point at, so it keeps its id if it comes back
+    con.execute("""DELETE FROM nodes WHERE kind='topic' AND id NOT IN (SELECT node_id FROM item_topics)
+                   AND id NOT IN (SELECT node_id FROM item_topic_blocks)
+                   AND id NOT IN (SELECT CAST(target AS INTEGER) FROM rules WHERE target_type='topic')
+                   AND id NOT IN (SELECT CAST(target AS INTEGER) FROM examples WHERE target_type='topic')""")
     con.commit()
     return {"topics": made, "suggested": suggested}
 

@@ -116,8 +116,9 @@ def tree(eng):
     topic_kids = []
     if subj_nodes:
         topic_kids.append(_mk("courses", "Courses", "section", children=subj_nodes))
-    topic_kids += [topic_node(t) for t in sorted((n for n in nodes.values() if n["kind"] == "topic" and not n["parent"]),
-                                                 key=lambda n: n["name"].lower())]
+    topic_kids += [x for x in (topic_node(t) for t in sorted(
+        (n for n in nodes.values() if n["kind"] == "topic" and not n["parent"]), key=lambda n: n["name"].lower()))
+        if x["count"]]
     groups, order = defaultdict(list), []
     for h in hs:
         if h["group"] not in order:
@@ -174,9 +175,13 @@ def _changed(con, before):
     return [i for i, k in now.items() if before.get(i) != k]
 
 
-def set_category(eng, item_id, kind_id, remember=False, rule=None):
+def set_category(eng, item_id, kind_id, remember=False, rule=None, exclude=()):
+    """exclude: look-alikes the owner unticked; they are pinned where they are before anything is learned."""
     con = eng.con
     before = dict(con.execute("SELECT id, kind_id FROM items").fetchall())
+    for other in exclude or ():
+        if before.get(other):
+            organise.set_category(con, other, before[other])
     organise.set_category(con, item_id, kind_id, remember=remember)
     saved, proposal = None, None
     if rule is True:
