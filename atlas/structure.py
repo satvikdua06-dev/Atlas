@@ -997,7 +997,8 @@ def similarity_edges(cfg, con, k=3):
             a, b = sorted((ids[i], ids[int(j)]))
             if (a, b) in versions:
                 continue
-            cur = con.execute("INSERT OR IGNORE INTO edges(a,b,kind,weight) VALUES(?,?,'similar',?)", (a, b, s))
+            cur = con.execute("INSERT OR IGNORE INTO edges(a,b,kind,weight,reason) VALUES(?,?,'similar',?,?)",
+                              (a, b, s, f"similar content ({s:.2f})"))
             n += cur.rowcount
     con.commit()
     return n

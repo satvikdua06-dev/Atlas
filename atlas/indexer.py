@@ -185,7 +185,8 @@ def mark_duplicates(con):
         for a in ids:
             for b in ids:
                 if a < b:
-                    con.execute("INSERT OR IGNORE INTO edges(a,b,kind,weight) VALUES(?,?,'version',1)", (a, b))
+                    con.execute("INSERT OR IGNORE INTO edges(a,b,kind,weight,reason) VALUES(?,?,'version',0.95,"
+                                "'another version of this file')", (a, b))
     con.commit()
 
 
