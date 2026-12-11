@@ -20,7 +20,9 @@ GENERIC_WORDS = {"notes", "note", "report", "reports", "image", "images", "photo
                  "unknown", "none", "misc", "general", "other", "various", "book", "chapter", "unit", "part",
                  "quiz", "exam", "paper", "question", "questions", "solution", "solutions", "problem", "problems",
                  "ecg", "report", "scan", "bank", "cheque", "web", "page", "website", "app", "application", "system",
-                 "systems", "software", "design", "ui", "user", "interface"}
+                 "systems", "software", "design", "ui", "user", "interface", "event", "events", "song", "songs",
+                 "music", "video", "videos", "cover", "meeting", "notice", "announcement", "schedule", "list",
+                 "document", "info", "information", "details", "overview", "introduction", "basics"}
 NOISE_SUFFIX = re.compile(r"(?i)\b(ltd|limited|inc|corp|corporation|pvt|private|co)\.?$")
 VERSION_TAIL = re.compile(r"(?i)([-_ .]*(v\d+|ver\d+|version\d*|final|draft|rev\d*|copy|updated|new|\(\d+\)))+$")
 MAX_TOPIC = 40
@@ -51,6 +53,9 @@ def normalise_subject(s, course_keys=frozenset()):
     key = " ".join(words)
     if key in course_keys or "".join(words) in course_keys:
         return None
+    specific = {w for w in words if w not in GENERIC_WORDS and _stem(w) not in GENERIC_WORDS}
+    if any(specific <= ck for ck in course_keys if isinstance(ck, frozenset)):
+        return None            # 'DSP Lab Task', 'signal processing': the course itself, not a new topic
     return key
 
 
@@ -62,6 +67,7 @@ def _course_keys(con):
                 ws = [_stem(w) for w in _norm_words(a)]
                 keys.add(" ".join(ws))
                 keys.add("".join(ws))
+                keys.add(frozenset(w for w in ws if w not in GENERIC_WORDS and w not in ("and", "of")))
     return keys
 
 

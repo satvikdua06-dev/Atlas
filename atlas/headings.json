@@ -1,5 +1,5 @@
 {
- "version": 1,
+ "version": 2,
  "groups": [
   {
    "id": "study",
@@ -8,7 +8,7 @@
     {
      "id": "study.syllabus",
      "name": "Syllabuses & course outlines",
-     "description": "Documents that define a course: units, topics, evaluation.",
+     "description": "The official course document: a course's units, topics, credits and evaluation scheme.",
      "includes": [
       "course information files (CIF)",
       "syllabus",
@@ -16,7 +16,8 @@
       "course pack index"
      ],
      "excludes": [
-      "lecture notes"
+      "notes, handouts or slides that teach a unit's topic (Lecture notes & slides)",
+      "assignments"
      ],
      "broad": [
       "document",

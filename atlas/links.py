@@ -91,9 +91,17 @@ def _mentions(con, items):
         return 0
     pat = re.compile(r"(?<![a-z0-9])(" + "|".join(re.escape(k) for k in sorted(terms, key=len, reverse=True)) +
                      r")(?![a-z0-9])")
+    found = {a: set(m.group(1) for m in pat.finditer(text)) for a, text in texts.items()}
+    df = defaultdict(int)
+    for terms_in in found.values():
+        for term in terms_in:
+            df[term] += 1
+    background = max(10, int(0.02 * len(texts)))    # a name in that many files is background, not a connection
     n = 0
-    for a, text in texts.items():
-        for term in set(m.group(1) for m in pat.finditer(text)):
+    for a, terms_in in found.items():
+        for term in terms_in:
+            if df[term] > background:
+                continue
             for b in terms[term]:
                 if b != a:
                     n += _edge(con, a, b, "mentions", f"mentions '{reason[term]}'")

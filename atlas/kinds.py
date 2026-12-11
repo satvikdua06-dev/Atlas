@@ -74,7 +74,8 @@ BROAD = {"code-project": "code", "game-mod": "other", "tool": "other", "dataset"
 SYSTEM = ("You sort files into a fixed list of headings. Choose by what the file is USED FOR; its format "
           "and how it was made do not decide. Use the includes/excludes notes. Answer with one heading id from "
           "the list, a short reason, and the file's main subject as a short noun phrase (a brand, project, "
-          "organisation, course or topic, e.g. 'ONGC', 'binary exponential backoff'); empty if none.")
+          "organisation, course or topic, e.g. 'ONGC', 'binary exponential backoff'; never a person's name, so not "
+          "the author or student); empty if none.")
 
 
 def broad_of(item):

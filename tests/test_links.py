@@ -98,3 +98,13 @@ def test_camera_numbering_is_not_a_series(con, add_item):
     b = f(con, add_item, "IMG_1240.jpg", mtime=1e6)
     links.build_links(con)
     assert not linked(con, "series", a, b)
+
+
+def test_topic_named_in_many_files_is_background_not_mention(con, add_item):
+    t = con.execute("INSERT INTO nodes(kind, name, code) VALUES('topic', 'LNMIIT', 'topic:lnmiit')").lastrowid
+    m = f(con, add_item, "about.pdf", mtime=1)
+    con.execute("INSERT INTO item_topics VALUES(?, ?, 'entity', 'about LNMIIT')", (m, t))
+    for k in range(40):
+        f(con, add_item, f"doc{k}.pdf", mtime=1e6 + k * 1e4, description="Assignment submitted at LNMIIT Jaipur")
+    links.build_links(con)
+    assert not edges(con, "mentions")

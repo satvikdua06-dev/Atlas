@@ -136,3 +136,23 @@ def test_topic_rule_and_example(con, add_item):
     topics.apply_topic_rules_and_examples(con)
     src = dict(con.execute("SELECT item_id, source FROM item_topics WHERE node_id=?", (t,)).fetchall())
     assert src[a] == "rule" and src[near] == "example" and src[ex] == "manual"
+
+
+def test_subjects_inside_a_course_name_make_no_topic(con, add_item):
+    con.execute("INSERT INTO nodes(kind, name, code, aliases) VALUES('subject', 'Digital Signal Processing', 'CC312', '[\"DSP\"]')")
+    con.execute("INSERT INTO nodes(kind, name, code, aliases) VALUES('subject', 'Cloud and Edge Computing', '', '[\"CEC\"]')")
+    pad(con, add_item)
+    for s in ("DSP LAB", "DSP Lab Task", "signal processing", "cloud computing"):
+        file(con, add_item, f"{s} a.pdf", s)
+        file(con, add_item, f"{s} b.pdf", s)
+    topics.build_topics(con)
+    assert not con.execute("SELECT 1 FROM nodes WHERE kind='topic'").fetchone()
+
+
+def test_everyday_words_make_no_topic(con, add_item):
+    pad(con, add_item)
+    for s in ("event", "song", "cover letter"):
+        file(con, add_item, f"{s}1.pdf", s)
+        file(con, add_item, f"{s}2.pdf", s)
+    topics.build_topics(con)
+    assert not con.execute("SELECT 1 FROM nodes WHERE kind='topic'").fetchone()
