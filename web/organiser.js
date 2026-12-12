@@ -16,6 +16,36 @@ function topicList() {   // [{id, name}] from the loaded tree
   treeData.forEach(walk);
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
+// courses and units from the loaded tree: [{id, label, aliases, units: [{num, label, id}]}]
+function courseList() {
+  const out = [];
+  const walk = (n) => {
+    if (n.kind === "subject") {
+      out.push({ id: +n.key.slice(1), label: n.label, aliases: n.aliases || [],
+        units: n.children.filter((c) => c.kind === "unit").map((u) => ({ id: +u.key.slice(1), label: u.label,
+          num: +((u.label.match(/^Unit\s+(\d+)/) || [])[1] || 0) })) });
+    }
+    n.children.forEach(walk);
+  };
+  treeData.forEach(walk);
+  return out;
+}
+function findCourse(name) {
+  const sq = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const want = sq(name);
+  return courseList().find((c) => [c.label.replace(/\s*\([^)]*\)\s*$/, ""), c.label, ...c.aliases].some((x) => sq(x) === want));
+}
+function currentCourseValue(d) {          // "subjectId|unit" for the select
+  if (d.course_pin) return d.course_pin.subject ? `${d.course_pin.subject}|${d.course_pin.unit ?? ""}` : "";
+  for (const c of courseList()) {
+    if (d.node_id === c.id) return `${c.id}|`;
+    const u = c.units.find((x) => x.id === d.node_id);
+    if (u) return `${c.id}|${u.num}`;
+  }
+  const inCourse = courseList().find((c) => (d.place || "").startsWith(c.label.replace(/\s*\([^)]*\)\s*$/, "")));
+  return inCourse ? `${inCourse.id}|` : "";
+}
+
 const SOURCE = { manual: "set by you", rule: "your rule", example: "learned from your examples", kind: "Atlas's reading of the file",
                  entity: "Atlas found the subject", copy: "same as its original" };
 
@@ -35,6 +65,11 @@ async function organiserBlock(d) {
     <div class="why small muted">${esc(SOURCE[d.category.source] || "")}${d.category.reason ? " — " + esc(d.category.reason) : ""}</div>
     ${conflict ? `<div class="conflict">Your name rule was skipped because the content says otherwise.
       <button class="btn" data-conflict="keep">Keep</button><button class="btn" data-conflict="follow">Follow my rule</button></div>` : ""}
+    <h4>Course / unit</h4>
+    <select id="course-pick"><option value="">Not in a course</option>${courseList().map((c) =>
+      `<optgroup label="${esc(c.label)}"><option value="${c.id}|">${esc(c.label)} — whole course</option>${c.units.map((u) =>
+        `<option value="${c.id}|${u.num}">${esc(u.label)}</option>`).join("")}</optgroup>`).join("")}</select>
+    ${d.place ? `<div class="why small muted">${d.course_pin ? "set by you" : esc((d.place_reason || "").slice(0, 160))}</div>` : ""}
     <h4>Topics</h4>
     <div class="topics">${chips || '<span class="muted small">not in any topic</span>'}</div>
     <div class="row"><input id="topic-add" list="topic-names" placeholder="+ add to topic (or type a new one)"><datalist id="topic-names">${topicList().map((t) => `<option value="${esc(t.name)}">`).join("")}</datalist></div>
@@ -48,12 +83,19 @@ async function organiserBlock(d) {
 
 function bindOrganiser(d) {
   const root = $("#detail");
+  const cp = $("#course-pick", root);
+  if (cp) {
+    cp.value = currentCourseValue(d);
+    cp.onchange = () => teach(d, "course", cp.value, cp.options[cp.selectedIndex].text);
+  }
   const pick = $("#cat-pick", root);
   if (pick) pick.onchange = () => teach(d, "category", pick.value, pick.options[pick.selectedIndex].text);
   const add = $("#topic-add", root);
   if (add) add.onkeydown = (e) => {
     if (e.key !== "Enter" || !add.value.trim()) return;
     const name = add.value.trim();
+    const course = findCourse(name);      // a course's name means "put it in that course", not a new topic
+    if (course) { teach(d, "course", `${course.id}|`, `${course.label} — whole course`); return; }
     const t = topicList().find((x) => x.name.toLowerCase() === name.toLowerCase());
     teach(d, "topic", t ? t.id : name, name);
   };
@@ -72,14 +114,16 @@ async function teach(d, type, target, label) {
   const box = $("#teach");
   box.classList.remove("hidden");
   const isNew = type === "topic" && typeof target === "string";
+  const noCourse = type === "course" && !target;
   let prev = [];
-  if (!isNew) prev = (await api("/api/preview", { item: d.id, target_type: type, target: String(target) })).items || [];
-  const proposal = isNew ? null : (await api("/api/propose_rule", { item: d.id, target_type: type, target: String(target) })).rule;
-  box.innerHTML = `<div class="small"><b>${type === "category" ? "Category" : "Topic"}: ${esc(label)}</b></div>
+  if (!isNew && !noCourse) prev = (await api("/api/preview", { item: d.id, target_type: type, target: String(target) })).items || [];
+  const proposal = isNew || type === "course" ? null : (await api("/api/propose_rule", { item: d.id, target_type: type, target: String(target) })).rule;
+  const title = { category: "Category", topic: "Topic", course: "Course / unit" }[type];
+  box.innerHTML = `<div class="small"><b>${title}: ${esc(label)}</b></div>
     <label><input type="checkbox" id="t-remember"> Remember for similar files
       ${prev.length ? `<span class="muted">— would also change ${prev.length} file${prev.length > 1 ? "s" : ""}</span>` : `<span class="muted">— no look-alikes right now</span>`}</label>
     <div id="t-prev" class="prev hidden">${prev.map((p) => `<label class="small"><input type="checkbox" checked data-pid="${p.id}"> ${esc(p.name)}</label>`).join("")}</div>
-    <label><input type="checkbox" id="t-rule"> Always (make a rule)</label>
+    <label class="${type === "course" ? "hidden" : ""}"><input type="checkbox" id="t-rule"> Always (make a rule)</label>
     <div id="t-ruleform" class="ruleform hidden">
       <select id="r-field">${["description", "name", "folder", "extension", "kind"].map((f) => `<option${proposal && proposal.field === f ? " selected" : ""}>${f}</option>`).join("")}</select>
       <select id="r-op">${["contains", "starts_with", "equals"].map((o) => `<option value="${o}"${proposal && proposal.op === o ? " selected" : ""}>${o.replace("_", " ")}</option>`).join("")}</select>
@@ -96,6 +140,13 @@ async function teach(d, type, target, label) {
     const remember = $("#t-remember").checked;
     const rule = $("#t-rule").checked && $("#r-value").value.trim()
       ? { field: $("#r-field").value, op: $("#r-op").value, value: $("#r-value").value.trim() } : null;
+    if (type === "course") {
+      const [subject, unit] = String(target).split("|");
+      const keepOut = remember ? [...document.querySelectorAll("#t-prev input:not(:checked)")].map((x) => +x.dataset.pid) : [];
+      for (const id of keepOut) await api("/api/course", { item: id, subject: null, unit: null });   // unticked: stay out
+      await api("/api/course", { item: d.id, subject: subject ? +subject : null, unit: unit ? +unit : null, remember });
+      return after(d.id);
+    }
     let topicId = target;
     const unticked = remember ? [...document.querySelectorAll("#t-prev input:not(:checked)")].map((x) => +x.dataset.pid) : [];
     if (type === "category") await api("/api/category", { item: d.id, kind_id: target, remember, rule, exclude: unticked });

@@ -285,3 +285,27 @@ def test_new_download_indexed_while_scans_are_being_read(tmp_path, monkeypatch):
     finally:
         release.set()
         server.shutdown()
+
+
+def test_course_api_and_topic_box_course_name(api):
+    call, ids, con = api
+    sid = con.execute("INSERT INTO nodes(kind, name, code, aliases) VALUES('subject', 'Psychology', '', '[\"PTS\"]')").lastrowid
+    uid = con.execute("INSERT INTO nodes(kind, parent, name, num) VALUES('unit', ?, 'Health', 4)", (sid,)).lastrowid
+    con.commit()
+    db.bump_version(con)
+    call("/api/course", {"item": ids["prop"], "subject": sid, "unit": 4})
+    d = call(f"/api/item?id={ids['prop']}")
+    assert d["course_pin"] == {"subject": sid, "unit": 4} and "Unit 4" in d["place"]
+    out = call("/api/topics", {"item": ids["meme"], "add": ["PTS"], "remove": []})
+    assert out.get("course") == sid
+    assert not con.execute("SELECT 1 FROM nodes WHERE kind='topic' AND lower(name)='pts'").fetchone()
+    assert con.execute("SELECT node_id FROM items WHERE id=?", (ids["meme"],)).fetchone()[0] == sid
+
+
+def test_course_preview_lists_unplaced_lookalikes(api):
+    call, ids, con = api
+    sid = con.execute("INSERT INTO nodes(kind, name, code, aliases) VALUES('subject', 'Psychology', '', '[\"PTS\"]')").lastrowid
+    con.execute("INSERT INTO nodes(kind, parent, name, num) VALUES('unit', ?, 'Health', 4)", (sid,))
+    con.commit()
+    got = call("/api/preview", {"item": ids["logo"], "target_type": "course", "target": f"{sid}|4"})["items"]
+    assert [g["id"] for g in got] == [ids["badge"]]

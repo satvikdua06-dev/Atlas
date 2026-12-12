@@ -563,6 +563,8 @@ def build(cfg, con, progress=print):
     clusters = cluster_rest(cfg, con, llm, st["chat"], progress)
     attach_clusters(cfg, con, subj_list, progress)
     place_by_folder(con, subj_list, progress)
+    from .courses import apply_course_pins
+    apply_course_pins(con)                       # the owner's own course / unit choices win over every rule
     n_sugg = topics.suggest_root_clusters(con)   # groups outside courses become suggestions, not topics
     if n_sugg:
         progress(f"Turned {n_sugg} content groups outside courses into topic suggestions")

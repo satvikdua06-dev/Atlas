@@ -20,7 +20,9 @@ receipts, resumes, games, mods and installers.
   Looser groupings are offered as suggestions under **Needs review**.
 - **Connects related files** and says why: copies, versions, a series (`logo_v1…v3`, `front/side/back`), one
   file mentioning another, downloaded together, similar content.
-- **Learns from you.** In a file's details, change its category or topics. Tick *Remember for similar
+- **Learns from you.** In a file's details, change its course / unit, category or topics. A course or unit you
+  choose is kept through re-indexing and rebuilds; typing a course's name in the topic box puts the file in
+  that course instead of making a look-alike topic. Tick *Remember for similar
   files* (it shows which files would also move) or *Always* to make a rule (by description, name, folder,
   extension or kind). Your choices always win; if a name-based rule disagrees with what a file clearly is, the
   content wins and the file appears under **Needs review**. Rules and headings can be edited under

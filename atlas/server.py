@@ -260,6 +260,12 @@ def make_server(cfg, log, initial_scan=False):
                     return self._send(200, eng.organiser("set_category", int(body["item"]), body["kind_id"],
                                                          remember=bool(body.get("remember")), rule=body.get("rule"),
                                                          exclude=[int(x) for x in body.get("exclude") or []]))
+                if u.path == "/api/course":
+                    unit = body.get("unit")
+                    return self._send(200, eng.organiser("set_course", int(body["item"]),
+                                                         int(body["subject"]) if body.get("subject") else None,
+                                                         int(unit) if unit not in (None, "") else None,
+                                                         remember=bool(body.get("remember"))))
                 if u.path == "/api/topics":
                     return self._send(200, eng.organiser("set_topics", int(body["item"]), body.get("add") or [],
                                                          [int(x) for x in body.get("remove") or []],
@@ -272,8 +278,14 @@ def make_server(cfg, log, initial_scan=False):
                 if u.path == "/api/preview":
                     from .learning import preview
                     with eng.lock:
+                        target = str(body["target"])
+                        if body["target_type"] == "course":       # 'subject node id|unit' -> stable 'key|unit'
+                            from .courses import subject_key
+                            sid, _, unit = target.partition("|")
+                            node = eng.con.execute("SELECT name, code FROM nodes WHERE id=?", (int(sid),)).fetchone()
+                            target = f"{subject_key(node)}|{unit}" if node else target
                         return self._send(200, {"items": preview(eng.con, int(body["item"]), body["target_type"],
-                                                                 str(body["target"]))})
+                                                                 target)})
                 if u.path == "/api/rules":
                     return self._send(200, eng.organiser("rules", body))
                 if u.path == "/api/headings":

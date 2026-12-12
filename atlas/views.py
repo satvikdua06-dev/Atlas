@@ -6,7 +6,7 @@ import json
 import time
 from collections import Counter, defaultdict
 
-from . import db, headings, learning, links, organise, topics
+from . import courses, db, headings, learning, links, organise, topics
 
 SMART = [("needs-review", "Needs review"), ("recent", "Recently downloaded"), ("duplicates", "Duplicates"),
          ("versions", "Versions"), ("handwritten", "Handwritten notes"), ("logos", "All logos"),
@@ -165,7 +165,8 @@ def item_extra(eng, r):
     labs = defaultdict(list)
     for d, v in con.execute("SELECT dim, value FROM labels WHERE item_id=? ORDER BY dim, value", (r["id"],)):
         labs[d].append(v)
-    return {"type": r.get("category"), "category": cat, "topics": tps, "labels": dict(labs),
+    return {"type": r.get("category"), "course_pin": courses.pin_of(con, r["id"]), "category": cat, "topics": tps,
+            "labels": dict(labs),
             "description": r.get("description"),
             "connections": links.connections(con, r["id"])}
 
@@ -193,8 +194,25 @@ def set_category(eng, item_id, kind_id, remember=False, rule=None, exclude=()):
     return {"moved": [i for i in _changed(con, before) if i != item_id], "rule": proposal, "saved_rule": saved}
 
 
+def set_course(eng, item_id, subject, unit=None, remember=False):
+    courses.set_course(eng.con, item_id, subject, unit, remember=remember)
+    from .indexer import rebuild_item_fts
+    rebuild_item_fts(eng.con)
+    db.bump_version(eng.con)
+    return {"ok": True}
+
+
 def set_topics(eng, item_id, add, remove, remember=False, rule=None):
     con = eng.con
+    # typing a course's name ('PTS') means "put it in that course", not "make a topic called PTS"
+    for name in [a for a in add if isinstance(a, str) and not a.isdigit()]:
+        sid = courses.find_course(con, name)
+        if sid:
+            add = [a for a in add if a != name]
+            courses.set_course(con, item_id, sid, None, remember=remember)
+            if not add and not remove:
+                db.bump_version(con)
+                return {"added": [], "rule": None, "course": sid}
     added = topics.set_topics(con, item_id, add=add, remove=remove, remember=remember)
     proposal = learning.suggest_rule(con, item_id, "topic", added[0]) if rule is True and added else None
     topics.apply_topic_rules_and_examples(con)

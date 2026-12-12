@@ -119,6 +119,12 @@ def preview(con, item_id, target_type, target):
         if target_type == "category":
             if r["kind_id"] == target or r["kind_source"] in ("manual", "rule"):
                 continue
+        elif target_type == "course":
+            # only files no rule placed in any course are pulled in by a course example
+            row = con.execute("SELECT node_id, is_anchor FROM items WHERE id=?", (r["id"],)).fetchone()
+            if row["node_id"] is not None or row["is_anchor"] or \
+                    con.execute("SELECT 1 FROM course_pins WHERE item_id=?", (r["id"],)).fetchone():
+                continue
         else:
             node = int(target) if str(target).isdigit() else None
             if node and con.execute("SELECT 1 FROM item_topics WHERE item_id=? AND node_id=?", (r["id"], node)).fetchone():
