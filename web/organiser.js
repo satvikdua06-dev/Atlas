@@ -165,6 +165,7 @@ async function after(id) { await loadTree(); showDetail(id); }
 // ---------------------------------------------------------------- smart views and Needs review
 async function showSmart(n) {
   switchTab("results");
+  shownGroupKey = n.key;
   const key = n.key.slice(2);
   const data = await api("/api/smart?key=" + key);
   let html = `<div class="heading"><h2>${esc(n.label)}</h2><span class="muted">${data.items.length} files</span></div>`;
@@ -193,6 +194,7 @@ async function showSmart(n) {
 // ---------------------------------------------------------------- rules and headings
 async function showManage() {
   switchTab("results");
+  shownGroupKey = null;
   const [rules, hs] = [(await api("/api/rules")).rules, await getHeadings(true)];
   const groups = {};
   hs.forEach((h) => (groups[h.group] = groups[h.group] || { name: h.group_name, list: [] }).list.push(h));

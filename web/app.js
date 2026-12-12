@@ -14,6 +14,8 @@ let mode = "search";
 let treeData = [];
 let lastResultIds = new Set();
 let selectedRow = null;
+let selectedFile = null;
+let shownGroupKey = null;     // which tree node the results pane is showing (null: search results, start…)
 let indexVersion = null;
 let HEAD = {};
 let fileToken = null;     // per-run link token for the in-app viewer
@@ -129,7 +131,7 @@ function treeNode(n, f, depth) {
       d.title = i.name + (i.kind_id && HEAD[i.kind_id] ? "  ·  " + HEAD[i.kind_id].name : "");
       const ext = (i.ext || "").replace(".", "").slice(0, 4) || (i.cat === "folder" || i.cat === "code-project" ? "dir" : "—");
       d.innerHTML = `<span class="ext">${esc(ext)}</span><span class="nm">${i.anchor ? "⚓ " : ""}${esc(i.name)}${i.copies ? `  ×${i.copies + 1}` : ""}</span>`;
-      d.onclick = (e) => { e.stopPropagation(); showDetail(i.id); };
+      d.onclick = (e) => { e.stopPropagation(); openFromTree(row, n, d, i.id); };
       kids.appendChild(d);
     }
   };
@@ -138,9 +140,7 @@ function treeNode(n, f, depth) {
     fill();
     wrap.classList.toggle("closed");
     row.querySelector(".caret").textContent = wrap.classList.contains("closed") ? "▸" : "▾";
-    if (selectedRow) selectedRow.classList.remove("sel");
-    row.classList.add("sel"); selectedRow = row;
-    if (n.kind === "smart") showSmart(n); else showGroup(n);
+    selectGroup(row, n, true);
   };
   row.querySelector(".caret").textContent = wrap.classList.contains("closed") ? "▸" : "▾";
   wrap.append(row, kids);
@@ -195,8 +195,29 @@ function collectItems(n, out = []) {
   return out;
 }
 
+// A unit / topic / heading row is selected and shown; clicking a file inside it selects that too.
+function selectGroup(row, n, force) {
+  if (selectedRow) selectedRow.classList.remove("sel");
+  row.classList.add("sel"); selectedRow = row;
+  const showing = shownGroupKey === n.key && $("#results").classList.contains("on");
+  if (force || !showing) { if (n.kind === "smart") showSmart(n); else showGroup(n); }
+}
+function markCurrentFile(id) {
+  $("#results").querySelectorAll(".card.cur").forEach((c) => c.classList.remove("cur"));
+  const c = $(`#results .card[data-id="${id}"]`);
+  if (c) { c.classList.add("cur"); c.scrollIntoView({ block: "nearest" }); }
+}
+async function openFromTree(row, n, el, id) {
+  if (selectedFile) selectedFile.classList.remove("fsel");
+  el.classList.add("fsel"); selectedFile = el;
+  selectGroup(row, n, false);
+  await showDetail(id);
+  markCurrentFile(id);
+}
+
 function showGroup(n) {
   switchTab("results");
+  shownGroupKey = n.key;
   const items = collectItems(n);
   const topics = n.topics && n.topics.length ? `<div class="topics">${n.topics.map((t) => `<span class="chip">${esc(t)}</span>`).join("")}</div>` : "";
   const descr = n.description ? `<div class="muted small">${esc(n.description)}</div>` : "";
@@ -235,7 +256,7 @@ function card(r) {
 }
 
 function bindCards(root = $("#results")) {
-  root.querySelectorAll(".card").forEach((c) => (c.onclick = () => showDetail(+c.dataset.id)));
+  root.querySelectorAll(".card").forEach((c) => (c.onclick = () => { showDetail(+c.dataset.id); markCurrentFile(+c.dataset.id); }));
   root.querySelectorAll("[data-open]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); api("/api/open", { id: +b.dataset.open }); }));
   root.querySelectorAll("[data-view]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); viewFile(+b.dataset.view, b.dataset.name, b.dataset.ext, +b.dataset.page || 0); }));
   root.querySelectorAll("[data-reveal]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); api("/api/reveal", { id: +b.dataset.reveal }); }));
@@ -300,6 +321,7 @@ function bindRefs(data) {
 }
 
 function renderResults(data, top) {
+  shownGroupKey = null;
   const res = $("#results");
   lastResultIds = new Set((data.results || []).map((r) => r.id));
   let html = top;
@@ -392,6 +414,7 @@ document.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => swit
 // ---------------------------------------------------------------- start
 // ---------------------------------------------------------------- start screen
 function showStart() {
+  shownGroupKey = null;
   switchTab("results");
   const courses = [], topicNames = [];
   const walk = (n) => { if (n.kind === "subject") courses.push((n.aliases && n.aliases[0]) || n.label); if (n.kind === "topic") topicNames.push(n.label); n.children.forEach(walk); };

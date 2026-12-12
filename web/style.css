@@ -79,6 +79,8 @@ button { cursor: pointer; }
 .tnode.is-empty > .trow { opacity: .42; }
 .tfile { display: flex; align-items: center; gap: .45rem; padding: .3rem .5rem .3rem 1.4rem; border-radius: var(--radius-s); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--soft); font-size: .9rem; }
 .tfile:hover { background: var(--panel2); color: var(--text); }
+.tfile.fsel { background: var(--sel); color: var(--text); box-shadow: inset 3px 0 0 var(--accent); }
+.card.cur { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .tfile .ext { font-family: var(--f-display); font-size: .68rem; font-weight: 600; color: var(--muted); border: 1px solid var(--line2); border-radius: 4px; padding: 0 .25rem; flex: none; text-transform: uppercase; min-width: 2.3rem; text-align: center; }
 .tfile .nm { overflow: hidden; text-overflow: ellipsis; }
 .tfile.movable { position: relative; }
