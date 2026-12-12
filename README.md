@@ -102,8 +102,22 @@ python run.py search "fourier transform"
 python audit.py            # list suspicious placements
 ```
 
+## Fixing things and settings
+- **Wrong place?** Every file has a *Wrong place?* button (on its card, in its details, and when you right-click it
+  in the list on the left). Pick a different category, course / unit or topic. Atlas changes just that file, unless
+  you tick *Remember for similar files*.
+- **Rules.** *Rules & headings → New rule* makes a rule that Atlas follows for every file, old and new, for example
+  *If what it's about mentions "payment" → put in Cheques & payment proofs*. You can type the rule in your own words
+  and the local AI fills in the parts for you to check. Before you save, it shows which files the rule matches.
+  Rules can put files in a category, a topic, or a course or unit.
+- **Settings** sets the folder to organise, the large-file limit, how often to check for new files, private words
+  (a file whose name contains one is never read) and the AI models. It saves to `config.local.json`.
+- **Welcome guide.** The first time Atlas opens with an empty index, a three-step guide asks which folder to
+  organise.
+
 ## Configuration
-Defaults are in `config.json`. Put your own changes in **`config.local.json`**, which is git-ignored, e.g.:
+Settings can be changed in the app (above). Defaults are in `config.json`. Your own changes go in
+**`config.local.json`**, which is git-ignored, e.g.:
 ```json
 { "root": "D:/Study", "chat_model": "google/gemma-4-12b-qat" }
 ```

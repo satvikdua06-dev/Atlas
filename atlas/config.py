@@ -28,6 +28,8 @@ DEFAULTS = {
     "ocr_max_pages": 80,
     "auto_ocr": True,
     "allow_remote_llm": False,
+    "private_words": [],
+    "setup_done": False,
 }
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
