@@ -130,10 +130,12 @@ def carry_corrections(con, old_id, new_id, old):
                 (new_id, old_id))
     con.execute("INSERT OR IGNORE INTO course_pins SELECT ?, subject_key, unit_num, created FROM course_pins "
                 "WHERE item_id=?", (new_id, old_id))
+    con.execute("INSERT OR IGNORE INTO item_order SELECT container, ?, pos FROM item_order WHERE item_id=?",
+                (new_id, old_id))
 
 
 def forget_owner_rows(con, item_id):
-    for t in ("labels", "item_topics", "item_topic_blocks", "examples", "course_pins"):
+    for t in ("labels", "item_topics", "item_topic_blocks", "examples", "course_pins", "item_order"):
         con.execute(f"DELETE FROM {t} WHERE item_id=?", (item_id,))
 
 

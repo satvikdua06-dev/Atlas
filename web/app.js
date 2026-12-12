@@ -124,6 +124,8 @@ function treeNode(n, f, depth) {
       if (f && !labelHit && !i.name.toLowerCase().includes(f) && !n.children.length) continue;
       const d = document.createElement("div");
       d.className = "tfile";
+      d.dataset.id = i.id;
+      if (n.okey && !f) makeReorderable(d, n, kids);
       d.title = i.name + (i.kind_id && HEAD[i.kind_id] ? "  ·  " + HEAD[i.kind_id].name : "");
       const ext = (i.ext || "").replace(".", "").slice(0, 4) || (i.cat === "folder" || i.cat === "code-project" ? "dir" : "—");
       d.innerHTML = `<span class="ext">${esc(ext)}</span><span class="nm">${i.anchor ? "⚓ " : ""}${esc(i.name)}${i.copies ? `  ×${i.copies + 1}` : ""}</span>`;
@@ -145,6 +147,47 @@ function treeNode(n, f, depth) {
   return wrap;
 }
 $("#tree-filter").oninput = renderTree;
+
+// ---------------------------------------------------------------- drag (or Alt+↑/↓) to reorder files in a node
+let dragEl = null;
+function saveOrder(n, kids) {
+  const ids = [...kids.children].filter((c) => c.classList.contains("tfile")).map((c) => +c.dataset.id);
+  const byId = Object.fromEntries(n.items.map((i) => [i.id, i]));
+  n.items = ids.map((id) => byId[id]).filter(Boolean).concat(n.items.filter((i) => !ids.includes(i.id)));
+  api("/api/order", { container: n.okey, items: ids });
+}
+function makeReorderable(d, n, kids) {
+  d.draggable = true;
+  d.tabIndex = 0;
+  d.classList.add("movable");
+  d.title += "\nDrag to reorder (or Alt+↑ / Alt+↓)";
+  d.addEventListener("dragstart", (e) => { dragEl = d; d.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", d.dataset.id); });
+  d.addEventListener("dragend", () => { d.classList.remove("dragging"); kids.querySelectorAll(".drop-before, .drop-after").forEach((x) => x.classList.remove("drop-before", "drop-after")); dragEl = null; });
+  d.addEventListener("dragover", (e) => {
+    if (!dragEl || dragEl === d || dragEl.parentElement !== kids) return;     // only within the same unit / topic
+    e.preventDefault();
+    const after = e.offsetY > d.offsetHeight / 2;
+    d.classList.toggle("drop-after", after); d.classList.toggle("drop-before", !after);
+  });
+  d.addEventListener("dragleave", () => d.classList.remove("drop-before", "drop-after"));
+  d.addEventListener("drop", (e) => {
+    if (!dragEl || dragEl === d || dragEl.parentElement !== kids) return;
+    e.preventDefault();
+    const after = d.classList.contains("drop-after");
+    d.classList.remove("drop-before", "drop-after");
+    kids.insertBefore(dragEl, after ? d.nextSibling : d);
+    saveOrder(n, kids);
+  });
+  d.addEventListener("keydown", (e) => {
+    if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+    e.preventDefault();
+    const sib = e.key === "ArrowUp" ? d.previousElementSibling : d.nextElementSibling;
+    if (!sib || !sib.classList.contains("tfile")) return;
+    kids.insertBefore(d, e.key === "ArrowUp" ? sib : sib.nextSibling);
+    d.focus();
+    saveOrder(n, kids);
+  });
+}
 
 function collectItems(n, out = []) {
   for (const i of n.items) out.push({ ...i, place: n.kind === "unit" || n.kind === "subject" || n.kind === "cluster" ? n.label : "" });

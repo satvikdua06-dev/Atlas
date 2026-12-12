@@ -306,6 +306,9 @@ def make_server(cfg, log, initial_scan=False):
                     return self._send(200, eng.organiser("set_category", int(body["item"]), body["kind_id"],
                                                          remember=bool(body.get("remember")), rule=body.get("rule"),
                                                          exclude=[int(x) for x in body.get("exclude") or []]))
+                if u.path == "/api/order":
+                    return self._send(200, eng.organiser("set_order", str(body["container"]),
+                                                         [int(x) for x in body.get("items") or []]))
                 if u.path == "/api/course":
                     unit = body.get("unit")
                     return self._send(200, eng.organiser("set_course", int(body["item"]),

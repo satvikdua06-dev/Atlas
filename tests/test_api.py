@@ -327,3 +327,51 @@ def test_read_scans_are_not_flagged_unread(api):
     for s in tree:
         walk(s)
     assert flat[ids["prop"]]["ocr"] is False and flat[ids["logo"]]["ocr"] is True
+
+
+def _find_key(nodes, key):
+    for n in nodes:
+        if n["key"] == key:
+            return n
+        got = _find_key(n.get("children", []), key)
+        if got:
+            return got
+
+
+def test_manual_order_inside_a_unit_survives_rebuild(api):
+    call, ids, con = api
+    sid = con.execute("INSERT INTO nodes(kind, name, code, aliases) VALUES('subject', 'Psychology', '', '[\"PTS\"]')").lastrowid
+    uid = con.execute("INSERT INTO nodes(kind, parent, name, num) VALUES('unit', ?, 'Social', 3)", (sid,)).lastrowid
+    for k in ("logo", "prop", "badge"):
+        con.execute("UPDATE items SET node_id=? WHERE id=?", (uid, ids[k]))
+    con.commit()
+    db.bump_version(con)
+    unit = _find_key(call("/api/tree"), f"n{uid}")
+    assert unit["okey"] == "course:psychology|3"
+    want = [ids["prop"], ids["badge"], ids["logo"]]
+    call("/api/order", {"container": unit["okey"], "items": want})
+    assert [i["id"] for i in _find_key(call("/api/tree"), f"n{uid}")["items"]] == want
+    # rebuild: the unit gets a new id, the order stays
+    con.execute("DELETE FROM nodes WHERE kind IN ('subject', 'unit')")
+    con.execute("INSERT INTO nodes(kind, name) VALUES('subject', 'Other')")
+    sid2 = con.execute("INSERT INTO nodes(kind, name, code, aliases) VALUES('subject', 'Psychology', '', '[\"PTS\"]')").lastrowid
+    uid2 = con.execute("INSERT INTO nodes(kind, parent, name, num) VALUES('unit', ?, 'Social', 3)", (sid2,)).lastrowid
+    for k in ("logo", "prop", "badge"):
+        con.execute("UPDATE items SET node_id=? WHERE id=?", (uid2, ids[k]))
+    con.commit()
+    db.bump_version(con)
+    assert [i["id"] for i in _find_key(call("/api/tree"), f"n{uid2}")["items"]] == want
+
+
+def test_unordered_files_come_after_ordered_ones(api):
+    call, ids, con = api
+    node = _find_key(call("/api/tree"), "h-images.logos")
+    assert node["okey"] == "h:images.logos"
+    call("/api/order", {"container": node["okey"], "items": [ids["img"]]})
+    got = [i["id"] for i in _find_key(call("/api/tree"), "h-images.logos")["items"]]
+    assert got[0] == ids["img"] and set(got) == {ids["img"], ids["logo"]}
+
+
+def test_smart_views_have_no_order(api):
+    call, ids, con = api
+    assert "okey" not in _find_key(call("/api/tree"), "s-recent")

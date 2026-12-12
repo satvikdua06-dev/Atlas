@@ -65,8 +65,33 @@ def open_suggestions(con):
     return out
 
 
+def _order_map(con):
+    out = defaultdict(dict)
+    for c, i, pos in con.execute("SELECT container, item_id, pos FROM item_order"):
+        out[c][i] = pos
+    return out
+
+
+def _ordered(items, order):
+    """Files the owner arranged first, in their order; the rest after, as they were (alphabetical)."""
+    if not order:
+        return items
+    return sorted(items, key=lambda x: (0, order[x["id"]]) if x["id"] in order else (1, 0))
+
+
+def set_order(eng, container, item_ids):
+    """The owner dragged files into this order inside one tree node (unit, topic, heading...)."""
+    con = eng.con
+    con.execute("DELETE FROM item_order WHERE container=?", (container,))
+    con.executemany("INSERT INTO item_order(container, item_id, pos) VALUES(?,?,?)",
+                    [(container, int(i), k) for k, i in enumerate(item_ids)])
+    con.commit()          # no version bump: the tree reads the order live, and a bump would redraw (collapse) it
+    return {"ok": True}
+
+
 def tree(eng):
     con = eng.con
+    orders = _order_map(con)
     items = _items(con)
     by_id = {i["id"]: i for i in items}
     copies = Counter(i["dup_of"] for i in items if i["dup_of"])
@@ -97,22 +122,28 @@ def tree(eng):
                 out.append(_slim(i, copies))
         return out
 
+    def mk_ordered(key, label, kind, items, okey, **meta):
+        return _mk(key, label, kind, _ordered(items, orders.get(okey)), okey=okey, **meta)
+
     def topic_node(t):
-        return _mk(f"n{t['id']}", t["name"], "topic", files(t["id"]))
+        return mk_ordered(f"n{t['id']}", t["name"], "topic", files(t["id"]), f"topic:{t['code'] or t['id']}")
 
     subj_nodes = []
     for s in sorted((n for n in nodes.values() if n["kind"] == "subject"), key=lambda n: n["name"]):
         units = sorted((n for n in nodes.values() if n["kind"] == "unit" and n["parent"] == s["id"]), key=lambda n: n["num"])
-        kids = [_mk(f"n{u['id']}", f"Unit {u['num']} · {u['name']}", "unit", files(u["id"]), topics=u["topics"])
-                for u in units]
-        kids += [_mk(f"n{c['id']}", c["name"], "cluster", files(c["id"]))
+        skey = courses.subject_key(s)
+        kids = [mk_ordered(f"n{u['id']}", f"Unit {u['num']} · {u['name']}", "unit", files(u["id"]),
+                           f"course:{skey}|{u['num']}", topics=u["topics"]) for u in units]
+        kids += [mk_ordered(f"n{c['id']}", c["name"], "cluster", files(c["id"]), f"group:{skey}|{c['name']}")
                  for c in sorted((n for n in nodes.values() if n["kind"] == "cluster" and n["parent"] == s["id"]),
                                  key=lambda n: n["name"])]
         kids += [topic_node(t) for t in sorted((n for n in nodes.values() if n["kind"] == "topic" and n["parent"] == s["id"]),
                                                key=lambda n: n["name"].lower())]
         its = sorted(files(s["id"]), key=lambda x: (not x["anchor"], x["name"].lower()))
-        subj_nodes.append(_mk(f"n{s['id']}", s["name"] + (f" ({s['code']})" if s["code"] else ""), "subject", its, kids,
-                              aliases=s["aliases"]))
+        subj_nodes.append(mk_ordered(f"n{s['id']}", s["name"] + (f" ({s['code']})" if s["code"] else ""), "subject", its,
+                                     f"course:{skey}|", aliases=s["aliases"]))
+        subj_nodes[-1]["children"] = kids
+        subj_nodes[-1]["count"] = len({i["id"] for i in _all_items(subj_nodes[-1])})
     topic_kids = []
     if subj_nodes:
         topic_kids.append(_mk("courses", "Courses", "section", children=subj_nodes))
@@ -124,8 +155,8 @@ def tree(eng):
         if h["group"] not in order:
             order.append(h["group"])
         if not h["hidden"]:
-            groups[h["group"]].append(_mk(f"h-{h['id']}", h["name"], "heading", by_kind.get(h["id"], []), hid=h["id"],
-                                          description=h["description"]))
+            groups[h["group"]].append(mk_ordered(f"h-{h['id']}", h["name"], "heading", by_kind.get(h["id"], []),
+                                                 f"h:{h['id']}", hid=h["id"], description=h["description"]))
     gname = {h["group"]: h["group_name"] for h in hs}
     cat_kids = [_mk(f"g-{g}", gname[g], "group", children=groups[g]) for g in order if groups[g]]
     sugg = open_suggestions(con)

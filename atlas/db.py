@@ -86,6 +86,7 @@ CREATE TABLE IF NOT EXISTS examples(item_id INTEGER, target_type TEXT, target TE
 CREATE TABLE IF NOT EXISTS rules(id INTEGER PRIMARY KEY, target_type TEXT, target TEXT, field TEXT, op TEXT,
   value TEXT, basis TEXT, enabled INTEGER DEFAULT 1, created REAL);
 CREATE TABLE IF NOT EXISTS course_pins(item_id INTEGER PRIMARY KEY, subject_key TEXT, unit_num INTEGER, created REAL);
+CREATE TABLE IF NOT EXISTS item_order(container TEXT, item_id INTEGER, pos REAL, PRIMARY KEY(container, item_id));
 CREATE TABLE IF NOT EXISTS suggestions(id INTEGER PRIMARY KEY, kind TEXT, payload TEXT, status TEXT DEFAULT 'open',
   created REAL);
 """
