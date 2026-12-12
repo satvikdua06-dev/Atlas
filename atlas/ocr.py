@@ -12,6 +12,7 @@
 import base64
 import io
 import json
+import os
 import re
 import time
 import urllib.request
@@ -105,7 +106,7 @@ def apply_ocr(con, item_id, sha1, n_pages):
         cid = con.execute("INSERT INTO chunks(item_id, seq, page, text) VALUES(?,?,?,?)", (item_id, k, p, t)).lastrowid
         con.execute("INSERT INTO chunks_fts(rowid, text) VALUES(?, ?)", (cid, t))
     done_all = len(rows) >= n_pages
-    note = (f"handwriting read by local vision model ({len(rows)} of {n_pages} pages)"
+    note = (f"scanned pages read ({len(rows)} of {n_pages} pages)"
             + ("" if done_all else " - more pages pending"))
     con.execute("UPDATE items SET text_chars=?, needs_ocr=?, note=?, embedded=0, vec=NULL WHERE id=?",
                 (sum(len(t) for _, t in chunks), 2 if done_all else 1, note, item_id))
@@ -114,8 +115,24 @@ def apply_ocr(con, item_id, sha1, n_pages):
     return len(rows)
 
 
+def _render_png(page, path, size=2000):
+    z = size / max(page.rect.width, page.rect.height)
+    page.get_pixmap(matrix=fitz.Matrix(z, z)).save(path)
+
+
+def _store(con, sha1, page, text, orient, model, seconds):
+    con.execute("INSERT OR REPLACE INTO ocr_pages VALUES(?,?,?,?,?,?)", (sha1, page, text, orient, model, seconds))
+    con.commit()
+
+
 def run_ocr(cfg, con, progress=print, max_docs=None, stop=lambda: False):
-    """Read pending scanned documents. Returns number of pages read. Safe to interrupt and resume."""
+    """Read pending scanned documents. Returns number of pages read. Safe to interrupt and resume.
+
+    Pages that already have a text layer are kept as they are (never sent to a model). Printed scans are read
+    by Windows' built-in recogniser (about a second a page); only what it can't read, i.e. handwriting, goes to
+    the local vision model, which is loaded only if needed."""
+    import tempfile
+    from . import winocr
     from .indexer import compute_item_vectors, embed_pending, rebuild_item_fts
     con.executescript(OCR_SCHEMA)
     docs = pending(con, cfg)[:max_docs] if max_docs else pending(con, cfg)
@@ -124,9 +141,10 @@ def run_ocr(cfg, con, progress=print, max_docs=None, stop=lambda: False):
         return 0
     cap = cfg.get("ocr_max_pages", 80)
     total = sum(min(d["pages"] or 0, cap) for d in docs)
-    progress(f"Reading handwriting: {len(docs)} documents, up to {total} pages (about {total * 25 // 60} min)")
-    _swap_to_vision(cfg, progress)
-    read, t0 = 0, time.time()
+    fast = winocr.available()
+    progress(f"Reading scanned pages: {len(docs)} documents, up to {total} pages"
+             + (" (printed pages first, with Windows text recognition)" if fast else f" (about {total * 25 // 60} min)"))
+    read, t0, swapped = 0, time.time(), False
     try:
         for d in docs:
             if stop():
@@ -138,34 +156,61 @@ def run_ocr(cfg, con, progress=print, max_docs=None, stop=lambda: False):
                 continue
             n = min(doc.page_count, cap)
             done = {r[0] for r in con.execute("SELECT page FROM ocr_pages WHERE sha1=?", (d["sha1"],))}
+            todo = []
             for i in range(n):
-                if stop():
-                    break
                 if i + 1 in done:
                     continue
+                layer = doc[i].get_text("text").strip()
+                if len(layer) >= 60:          # this page already has text: keep it, no model needed
+                    _store(con, d["sha1"], i + 1, layer, "normal", "text-layer", 0.0)
+                else:
+                    todo.append(i)
+            if todo and fast and not stop():
+                ts = time.time()
+                with tempfile.TemporaryDirectory() as tmp:
+                    paths = []
+                    for i in todo:
+                        pth = os.path.join(tmp, f"p{i + 1}.png")
+                        _render_png(doc[i], pth)
+                        paths.append(pth)
+                    texts = winocr.read_images(paths)
+                each = (time.time() - ts) / max(1, len(todo))
+                left = []
+                for i, t in zip(todo, texts):
+                    if winocr.looks_printed(t):
+                        _store(con, d["sha1"], i + 1, t.strip(), "normal", "windows-ocr", each)
+                        read += 1
+                    else:
+                        left.append(i)
+                if len(left) < len(todo):
+                    progress(f"{d['name']}: {len(todo) - len(left)} printed pages read in {time.time() - ts:.0f}s")
+                todo = left
+            for i in todo:                    # handwriting (or anything Windows couldn't read): the vision model
+                if stop():
+                    break
+                if not swapped:
+                    swapped = True
+                    _swap_to_vision(cfg, progress)
                 ts = time.time()
                 try:
                     text, orient = read_page(cfg, doc[i])
                 except VisionError as e:
                     progress(f"Vision model error on {d['name']} p.{i + 1}: {e}")
                     raise
-                con.execute("INSERT OR REPLACE INTO ocr_pages VALUES(?,?,?,?,?,?)",
-                            (d["sha1"], i + 1, text, orient, cfg["vision_model"], time.time() - ts))
-                con.commit()
+                _store(con, d["sha1"], i + 1, text, orient, cfg["vision_model"], time.time() - ts)
                 read += 1
                 if read % 5 == 0:
-                    rate = (time.time() - t0) / read
-                    progress(f"Read {read}/{total} pages ({d['name']} p.{i + 1}{', ' + orient if orient != 'normal' else ''})"
-                             f" - about {int(rate * (total - read) / 60)} min left")
+                    progress(f"Read {read}/{total} pages ({d['name']} p.{i + 1}{', ' + orient if orient != 'normal' else ''})")
             doc.close()
             got = apply_ocr(con, d["id"], d["sha1"], n)
             if got:
                 progress(f"Done: {d['name']} ({got} pages)")
     finally:
-        _swap_back(cfg, progress)
+        if swapped:
+            _swap_back(cfg, progress)
     embed_pending(cfg, con, progress)
     compute_item_vectors(con)
     rebuild_item_fts(con)
     db.bump_version(con)
-    progress(f"Handwriting reading finished: {read} pages in {int((time.time() - t0) / 60)} min")
+    progress(f"Scanned pages finished: {read} pages in {int(time.time() - t0)}s")
     return read

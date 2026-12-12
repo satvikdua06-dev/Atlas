@@ -29,9 +29,11 @@ receipts, resumes, games, mods and installers.
   course packs, has a local AI pull out *Course → Units → numbered sections*, and places every note, lab
   and assignment under the right unit. Every placement records **why**: the file name, its folder, a
   section number like `4.2`, a topic title, or matching content.
-- **Reads handwriting.** Scanned or handwritten PDFs are read by a local vision model (Gemma 4). Mirrored,
-  upside-down and sideways pages are straightened first, and unreadable parts are marked `[unreadable]`
-  instead of guessed.
+- **Reads scans and handwriting.** In a scanned PDF, pages that already have text are kept as they are.
+  Printed scans are read by Windows' built-in text recognition (offline, about a second a page); only what it
+  can't read, i.e. handwriting, goes to the local vision model (Gemma 4). Mirrored, upside-down and sideways
+  pages are straightened first, and unreadable parts are marked `[unreadable]` instead of guessed. Reading
+  runs separately from indexing, so new downloads are never held up by a long read.
 - **Searches by meaning or keyword,** understanding queries like `WCOM unit 3` or `CEC 4.2`. When you
   name a course, results come only from that course.
 - **Ask AI:** a question in plain words gets an answer written only from your files and the syllabus, with

@@ -46,21 +46,75 @@ def make_server(cfg, log, initial_scan=False):
     from .models import ensure_loaded
     threading.Thread(target=ensure_loaded, args=(cfg, plog), daemon=True).start()
 
+    vision_lock = threading.Lock()
+
+    def run_vision(ocr_all=False, describe_all=False):
+        """Read scanned pages and describe images in their own thread, so indexing new downloads never waits for
+        them. Afterwards the structure and organiser are refreshed (taking the index lock briefly)."""
+        if not vision_lock.acquire(blocking=False):
+            return False
+
+        def work():
+            from .ocr import pending as ocr_pending, run_ocr
+            from .structure import build
+            from .organise import organise
+            from . import describe
+            try:
+                con = db.connect(cfg["db_path"])
+                read_scans, describe_images = ocr_all, describe_all
+                while True:
+                    did = False
+                    if read_scans and not state["stop_ocr"] and ocr_pending(con, cfg):
+                        state["ocr"] = True
+                        try:
+                            if run_ocr(cfg, con, plog, stop=lambda: state["stop_ocr"]):
+                                did = True
+                                with job_lock:
+                                    build(cfg, con, plog)
+                                    organise(cfg, con, plog)
+                        finally:
+                            state["ocr"] = False
+                    if describe_images and not state["stop_describe"] and describe.pending(con):
+                        state["describing"] = True
+                        try:
+                            if describe.run_describe(cfg, con, plog, stop=lambda: state["stop_describe"]):
+                                did = True
+                                with job_lock:
+                                    organise(cfg, con, plog)
+                        finally:
+                            state["describing"] = False
+                    # new scans / images may have arrived meanwhile: carry on with them if reading is automatic
+                    if not did or not cfg.get("auto_ocr") or state["stop_ocr"] or state["stop_describe"]:
+                        break
+                    read_scans = bool(ocr_pending(con, cfg)) and read_scans
+                    describe_images = bool(describe.pending(con))
+                    if not (read_scans or describe_images):
+                        break
+                con.close()
+            except Exception as e:  # keep the server alive
+                plog(f"Error while reading scans / images: {type(e).__name__}: {e}")
+            finally:
+                state["stop_ocr"] = state["stop_describe"] = False
+                vision_lock.release()
+
+        threading.Thread(target=work, daemon=True).start()
+        return True
+
     def run_job(force_structure=False, ocr=None, describe_images=None):
-        """Index (+ structure) and organise. ocr=True: also read all pending handwriting; None: only if auto_ocr
-        and the index found new scanned files. describe_images=True: describe all waiting images; None: only if
-        auto_ocr and some are waiting."""
+        """Index (+ structure) and organise; then hand scanned pages / images to the reading thread.
+        ocr=True: read all pending scans; None: only if auto_ocr and the index found new ones.
+        describe_images=True: describe all waiting images; None: only if auto_ocr and some are waiting."""
         if not job_lock.acquire(blocking=False):
             return False
 
         def job():
             from .indexer import index
-            from .ocr import pending, run_ocr
+            from .ocr import pending
             from .structure import build
             from .organise import organise
             from . import describe
             state["busy"] = True
-            state["stop_ocr"] = state["stop_describe"] = False   # a Stop pressed during this job must stick
+            want = (False, False)
             try:
                 con = db.connect(cfg["db_path"])
                 before = {r["id"] for r in pending(con, cfg)}
@@ -69,23 +123,9 @@ def make_server(cfg, log, initial_scan=False):
                     build(cfg, con, plog)
                 organise(cfg, con, plog)
                 new_scans = {r["id"] for r in pending(con, cfg)} - before
-                if ocr or (ocr is None and cfg.get("auto_ocr") and new_scans):
-                    state["ocr"] = True
-                    try:
-                        if run_ocr(cfg, con, plog, stop=lambda: state["stop_ocr"]):
-                            build(cfg, con, plog)
-                            organise(cfg, con, plog)
-                    finally:
-                        state["ocr"] = False
-                waiting = describe.pending(con)
-                if waiting and not state["stop_describe"] and (
-                        describe_images or (describe_images is None and cfg.get("auto_ocr"))):
-                    state["describing"] = True
-                    try:
-                        if describe.run_describe(cfg, con, plog, stop=lambda: state["stop_describe"]):
-                            organise(cfg, con, plog)
-                    finally:
-                        state["describing"] = False
+                want = (bool(ocr or (ocr is None and cfg.get("auto_ocr") and new_scans)),
+                        bool(describe.pending(con)) and bool(describe_images or (describe_images is None
+                                                                                 and cfg.get("auto_ocr"))))
                 con.close()
             except Exception as e:  # keep the server alive
                 plog(f"Error during indexing: {type(e).__name__}: {e}")
@@ -93,6 +133,8 @@ def make_server(cfg, log, initial_scan=False):
                 state["busy"] = False
                 state["last"] = time.time()
                 job_lock.release()
+            if any(want):
+                run_vision(*want)
 
         threading.Thread(target=job, daemon=True).start()
         return True
@@ -210,7 +252,8 @@ def make_server(cfg, log, initial_scan=False):
                     return self._send(200 if ok else 404, {"ok": ok})
                 if u.path == "/api/ocr":
                     if body.get("stop"):
-                        state["stop_ocr"] = True
+                        if state["ocr"] or state["busy"] or vision_lock.locked():
+                            state["stop_ocr"] = True
                         return self._send(200, {"stopping": True})
                     return self._send(200, {"started": run_job(ocr=True)})
                 if u.path == "/api/category":
@@ -241,7 +284,8 @@ def make_server(cfg, log, initial_scan=False):
                     return self._send(200, eng.organiser("conflict", int(body["item"]), body["action"]))
                 if u.path == "/api/describe":
                     if body.get("stop"):
-                        state["stop_describe"] = True
+                        if state["describing"] or state["busy"] or vision_lock.locked():
+                            state["stop_describe"] = True
                         return self._send(200, {"stopping": True})
                     return self._send(200, {"started": run_job(describe_images=True)})
                 if u.path == "/api/reindex":

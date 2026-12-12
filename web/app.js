@@ -42,7 +42,7 @@ async function refreshStatus() {
     const s = await api("/api/status");
     const dot = $("#ai-dot"), lab = $("#ai-label");
     dot.className = "dot " + (s.llm.chat && s.llm.embed ? "ok" : s.llm.online ? "part" : "off");
-    lab.textContent = s.describing ? "Describing images…" : s.busy ? "Indexing…" : s.llm.online ? (s.llm.chat && s.llm.embed ? "Local AI ready" : "Local AI: model missing") : "Local AI offline";
+    lab.textContent = s.describing ? "Describing images…" : s.ocr_running ? "Reading scans…" : s.busy ? "Indexing…" : s.llm.online ? (s.llm.chat && s.llm.embed ? "Local AI ready" : "Local AI: model missing") : "Local AI offline";
     lab.title = `Chat: ${s.llm.chat_model} (${s.llm.chat ? "ok" : "not found"})\nEmbeddings: ${s.llm.embed_model} (${s.llm.embed ? "ok" : "not found"})`;
     $("#stats").textContent = `${s.items} files · ${s.subjects} courses · ${s.topics} topics · ${s.review_count} to review · ${s.unknown} unsorted`;
     const db = $("#describe");
@@ -52,8 +52,8 @@ async function refreshStatus() {
     db.dataset.running = s.describing ? "1" : "";
     const ob = $("#ocr");
     ob.classList.toggle("hidden", !s.ocr_running && !s.ocr_pages);
-    ob.textContent = s.ocr_running ? "Stop reading" : `Read handwriting (${s.ocr_pages} pages)`;
-    ob.title = s.ocr_running ? "Stop after the current page - progress is kept" : `About ${Math.round(s.ocr_pages * 25 / 60)} min with Gemma 4 · Ask AI pauses meanwhile`;
+    ob.textContent = s.ocr_running ? "Stop reading" : `Read scans (${s.ocr_pages} pages)`;
+    ob.title = s.ocr_running ? "Stop after the current page - progress is kept" : "Printed pages are read in seconds; handwriting uses Gemma 4 (Ask AI pauses meanwhile)";
     ob.dataset.running = s.ocr_running ? "1" : "";
     const log = $("#log");
     if (s.busy) { log.classList.remove("hidden"); log.textContent = s.log.join("\n"); log.scrollTop = 1e9; }

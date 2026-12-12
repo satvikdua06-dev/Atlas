@@ -249,3 +249,39 @@ def test_new_download_is_indexed_automatically(tmp_path, monkeypatch):
         assert calls, "a new file in the folder should start indexing by itself"
     finally:
         server.server_close()
+
+
+def test_new_download_indexed_while_scans_are_being_read(tmp_path, monkeypatch):
+    import time as _t
+    from atlas import describe, indexer, ocr, organise, structure
+    monkeypatch.setattr(models, "ensure_loaded", lambda cfg, log: None)
+    root = tmp_path / "dl"
+    root.mkdir()
+    cfg = config.load()
+    cfg.update(db_path=str(tmp_path / "v.db"), port=free_port(), root=str(root), watch_seconds=0.2, watch_minutes=0)
+    db.connect(cfg["db_path"]).close()
+    calls, release = [], threading.Event()
+    monkeypatch.setattr(indexer, "index", lambda cfg, con, log: calls.append(_t.time()) or 0)
+    monkeypatch.setattr(structure, "build", lambda *a, **k: None)
+    monkeypatch.setattr(organise, "organise", lambda *a, **k: None)
+    monkeypatch.setattr(describe, "pending", lambda con: [])
+    monkeypatch.setattr(ocr, "pending", lambda con, cfg: [{"id": 1}])
+    monkeypatch.setattr(ocr, "run_ocr", lambda cfg, con, log, stop: release.wait(20) and 0)   # a long read
+    from atlas.server import make_server
+    server, url = make_server(cfg, lambda m: None)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        req = urllib.request.Request(url + "api/ocr", data=b"{}", headers={"X-Atlas": "1",
+                                     "Content-Type": "application/json"}, method="POST")
+        assert json.loads(urllib.request.urlopen(req, timeout=5).read())["started"]
+        _t.sleep(0.8)
+        n = len(calls)
+        (root / "new_lecture.pdf").write_bytes(b"%PDF-1.4 hi")
+        for _ in range(40):
+            if len(calls) > n:
+                break
+            _t.sleep(0.1)
+        assert len(calls) > n, "a new download must be indexed even while scans are being read"
+    finally:
+        release.set()
+        server.shutdown()
