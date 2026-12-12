@@ -85,3 +85,19 @@ def test_new_install_waits_for_the_welcome_guide(base, monkeypatch):
         assert con.execute("SELECT COUNT(*) FROM items").fetchone()[0] == 0     # nothing read before the guide
     finally:
         server.shutdown()
+
+
+def test_tour_done_is_a_saved_yes_no_setting(base):
+    assert config.load()["tour_done"] is False
+    assert config.save_settings({"tour_done": True})["tour_done"] is True
+    assert config.load()["tour_done"] is True
+    with pytest.raises(ValueError):
+        config.save_settings({"tour_done": "yes"})
+
+
+def test_every_script_the_page_loads_is_served():
+    import re
+    from atlas import server
+    html = (server.WEB / "index.html").read_text(encoding="utf-8")
+    for src in re.findall(r'<script src="([^"]+)"', html):
+        assert src in server.STATIC, src

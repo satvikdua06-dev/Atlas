@@ -283,7 +283,8 @@ function showGuide(values) {
       <div id="g-models"></div>`] : []),
     () => `<h3>When Atlas gets something wrong</h3>
       <p>Click <b>Wrong place?</b> on any file, or right-click it in the list on the left. Pick where it belongs.</p>
-      <p>Tick <b>Remember for similar files</b> and Atlas learns from it. For a fixed rule, like “files named IMG… are photos”, open <b>Rules</b>.</p>`,
+      <p>Tick <b>Remember for similar files</b> and Atlas learns from it. For a fixed rule, like “files named IMG… are photos”, open <b>Rules</b>.</p>
+      <p class="muted">Once your files are sorted, Atlas offers a short tour of the screen. Click <b>?</b> at the top to see it any time.</p>`,
   ];
   const draw = () => {
     $("#g-body", box).innerHTML = screens[step]();

@@ -39,6 +39,7 @@ DEFAULTS = {
     "ai_backend": "lmstudio",            # "builtin": Atlas runs its own engine (the installed app); "lmstudio"
     "model_set": "standard",
     "setup_done": False,
+    "tour_done": False,                  # the guided tour was finished, skipped or declined
 }
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
@@ -103,14 +104,14 @@ def _bool(v):
 SETTINGS = {
     "root": _folder, "max_read_mb": _int_between(10, 100000), "watch_seconds": _int_between(3, 3600),
     "auto_ocr": _bool, "private_words": _words, "llm_base_url": _local_url, "chat_model": _text,
-    "embed_model": _text, "vision_model": _text, "setup_done": _bool,
+    "embed_model": _text, "vision_model": _text, "setup_done": _bool, "tour_done": _bool,
     "ai_backend": lambda v: None if v in ("builtin", "lmstudio") else "must be 'builtin' or 'lmstudio'",
     "model_set": lambda v: None if v in ("standard", "best") else "must be Standard or Best quality",
 }
 LABELS = {"root": "Folder to organise", "max_read_mb": "Large-file limit", "watch_seconds": "Check for new files",
           "auto_ocr": "Read scans automatically", "private_words": "Private words", "llm_base_url": "AI server address",
           "chat_model": "Chat model", "embed_model": "Search model", "vision_model": "Image model",
-          "setup_done": "Welcome guide", "ai_backend": "AI engine", "model_set": "AI quality"}
+          "setup_done": "Welcome guide", "tour_done": "Guided tour", "ai_backend": "AI engine", "model_set": "AI quality"}
 
 
 def settings_path():

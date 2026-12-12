@@ -73,6 +73,7 @@ async function refreshStatus() {
       if ($("#graph").classList.contains("on")) loadGraph();
     }
     if (!s.busy) indexVersion = s.version;
+    if (window.maybeOfferTour) maybeOfferTour(s);
     return s;
   } catch { $("#ai-label").textContent = "server stopped"; }
 }

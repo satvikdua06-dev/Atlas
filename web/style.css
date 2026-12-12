@@ -333,3 +333,24 @@ table.rules .btn { margin-right: .35rem; }
 .set .rec { font-family: var(--f-body); font-weight: 600; font-size: .75rem; color: var(--ok); margin-left: .3rem; }
 .bar { height: .55rem; border-radius: 999px; background: var(--line); overflow: hidden; margin-top: .6rem; }
 .bar i { display: block; height: 100%; background: var(--accent); transition: width .4s; }
+
+/* ---------------------------------------------------------------- guided tour */
+.help { width: 2.25rem; height: 2.25rem; border-radius: 50%; border: 1px solid var(--line2); background: none; color: var(--soft);
+  font-family: var(--f-display); font-weight: 700; font-size: 1rem; }
+.help:hover { border-color: var(--accent); color: var(--text); }
+.tour-block { position: fixed; inset: 0; z-index: 60; }
+.tour-hole { position: fixed; z-index: 61; pointer-events: none; border-radius: 10px;
+  box-shadow: 0 0 0 2px var(--accent), 0 0 0 200vmax rgba(6, 10, 16, .66);
+  transition: left .25s ease, top .25s ease, width .25s ease, height .25s ease; }
+.tour-tip { position: fixed; z-index: 62; width: min(22rem, calc(100vw - 1rem)); background: var(--panel); color: var(--text);
+  border: 1px solid var(--line2); border-radius: var(--radius); padding: 1rem 1.1rem .9rem; box-shadow: 0 12px 40px rgba(0, 0, 0, .45); }
+.tour-tip h3 { margin: .15rem 0 .35rem; font-family: var(--f-display); font-weight: 600; font-size: 1.1rem; }
+.tour-tip p { margin: 0 0 .9rem; line-height: 1.5; color: var(--soft); }
+.tour-tip .row { display: flex; gap: .5rem; align-items: center; }
+.tour-count { font-family: var(--f-display); font-size: .78rem; letter-spacing: .05em; color: var(--accent); }
+.tour-offer { position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 40; width: min(20rem, calc(100vw - 2rem)); background: var(--panel);
+  border: 1px solid var(--accent); border-radius: var(--radius); padding: 1rem 1.1rem; box-shadow: 0 12px 40px rgba(0, 0, 0, .45); }
+.tour-offer p { margin: .35rem 0 .8rem; color: var(--soft); }
+.tour-offer p.small { margin: .7rem 0 0; }
+.tour-offer .row { display: flex; gap: .5rem; }
+@media (prefers-reduced-motion: reduce) { .tour-hole { transition: none; } }
