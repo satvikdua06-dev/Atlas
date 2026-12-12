@@ -1,10 +1,14 @@
 """Configuration loading. Refuses non-local AI endpoints so nothing leaves the machine."""
 import json
 import os
+import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
-BASE = Path(__file__).resolve().parent.parent
+FROZEN = bool(getattr(sys, "frozen", False))          # running as the installed app (PyInstaller build)
+# BASE: the program's own files (web pages, engines). DATA: the person's settings, index and models.
+BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+DATA = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "FileAtlas" if FROZEN else BASE
 
 DEFAULTS = {
     "root": "~/Downloads",
@@ -32,10 +36,35 @@ DEFAULTS = {
     "whisper_server": "tools/whisper/whisper-server.exe",   # speech to text (relative paths: inside this folder)
     "whisper_model": "models/ggml-base.bin",
     "voice_language": "en",
+    "ai_backend": "lmstudio",            # "builtin": Atlas runs its own engine (the installed app); "lmstudio"
+    "model_set": "standard",
     "setup_done": False,
 }
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+def apply_model_set(cfg, set_id):
+    """Point the built-in engine at a model set (keeps the engine ports)."""
+    from . import modelstore
+    mp = modelstore.paths(cfg["models_dir"], set_id)
+    cfg.update(model_set=set_id, model_paths=mp, chat_model=mp["chat_name"], embed_model=mp["embed_name"],
+               vision_model=mp["vision_name"], whisper_model=mp["whisper"])
+
+
+def _builtin(cfg):
+    """Atlas's own engine: model files from the chosen set, engine programs shipped with Atlas, free local ports."""
+    from . import localai, modelstore
+    models_dir = cfg.get("models_dir") or str(DATA / "models")
+    set_id = cfg.get("model_set") if cfg.get("model_set") in modelstore.SETS else "standard"
+    cfg.update(models_dir=models_dir, llama_server=str(BASE / "tools" / "llama" / "llama-server.exe"),
+               whisper_server=str(BASE / "tools" / "whisper" / "whisper-server.exe"),
+               chat_port=localai.free_port(), embed_port=localai.free_port())
+    apply_model_set(cfg, set_id)
+    while cfg["embed_port"] == cfg["chat_port"]:
+        cfg["embed_port"] = localai.free_port()
+    cfg["llm_base_url"] = f"http://127.0.0.1:{cfg['chat_port']}/v1"
+    cfg["embed_base_url"] = f"http://127.0.0.1:{cfg['embed_port']}/v1"
 
 
 def _int_between(lo, hi):
@@ -75,15 +104,17 @@ SETTINGS = {
     "root": _folder, "max_read_mb": _int_between(10, 100000), "watch_seconds": _int_between(3, 3600),
     "auto_ocr": _bool, "private_words": _words, "llm_base_url": _local_url, "chat_model": _text,
     "embed_model": _text, "vision_model": _text, "setup_done": _bool,
+    "ai_backend": lambda v: None if v in ("builtin", "lmstudio") else "must be 'builtin' or 'lmstudio'",
+    "model_set": lambda v: None if v in ("standard", "best") else "must be Standard or Best quality",
 }
 LABELS = {"root": "Folder to organise", "max_read_mb": "Large-file limit", "watch_seconds": "Check for new files",
           "auto_ocr": "Read scans automatically", "private_words": "Private words", "llm_base_url": "AI server address",
           "chat_model": "Chat model", "embed_model": "Search model", "vision_model": "Image model",
-          "setup_done": "Welcome guide"}
+          "setup_done": "Welcome guide", "ai_backend": "AI engine", "model_set": "AI quality"}
 
 
 def settings_path():
-    return BASE / "config.local.json"
+    return DATA / "settings.json" if FROZEN else BASE / "config.local.json"
 
 
 def save_settings(changes):
@@ -107,17 +138,21 @@ def save_settings(changes):
 
 def load():
     cfg = dict(DEFAULTS)
-    for name in ("config.json", "config.local.json"):   # config.local.json = your private overrides (git-ignored)
-        p = BASE / name
+    if FROZEN:
+        cfg.update(ai_backend="builtin", port=8770)
+    for p in (BASE / "config.json", settings_path()):   # settings: config.local.json here, settings.json installed
         if p.exists():
             cfg.update(json.loads(p.read_text(encoding="utf-8")))
     cfg["root"] = os.path.abspath(os.path.expandvars(os.path.expanduser(cfg["root"])))
     for k in ("whisper_server", "whisper_model"):
         if cfg.get(k) and not os.path.isabs(cfg[k]):
             cfg[k] = str(BASE / cfg[k])
-    data = BASE / cfg["data_dir"]
+    data = DATA / "data" if FROZEN else BASE / cfg["data_dir"]
     data.mkdir(parents=True, exist_ok=True)
+    cfg["data_path"] = str(data)
     cfg["db_path"] = str(data / "atlas.db")
+    if cfg.get("ai_backend") == "builtin":
+        _builtin(cfg)
     from . import preflight
     preflight.set_private_words(cfg.get("private_words") or [])
     host = urlparse(cfg["llm_base_url"]).hostname

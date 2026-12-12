@@ -16,15 +16,16 @@ class LLMError(RuntimeError):
 class LLM:
     def __init__(self, cfg, con=None):
         self.base = cfg["llm_base_url"].rstrip("/")
+        self.embed_base = (cfg.get("embed_base_url") or cfg["llm_base_url"]).rstrip("/")
         self.chat_model = cfg["chat_model"]
         self.embed_model = cfg["embed_model"]
         self.con = con
 
     # -- transport -------------------------------------------------------
-    def _req(self, method, path, body=None, timeout=120):
+    def _req(self, method, path, body=None, timeout=120, base=None):
         data = json.dumps(body).encode("utf-8") if body is not None else None
         req = urllib.request.Request(
-            self.base + path, data=data, method=method,
+            (base or self.base) + path, data=data, method=method,
             headers={"Content-Type": "application/json"},
         )
         try:
@@ -38,9 +39,15 @@ class LLM:
 
     def models(self):
         try:
-            return [m["id"] for m in self._req("GET", "/models", timeout=4)["data"]]
+            ids = [m["id"] for m in self._req("GET", "/models", timeout=4)["data"]]
         except Exception:
-            return None
+            ids = None
+        if self.embed_base != self.base:          # the built-in engine: search runs in its own process
+            try:
+                ids = (ids or []) + [m["id"] for m in self._req("GET", "/models", timeout=4, base=self.embed_base)["data"]]
+            except Exception:
+                pass
+        return ids
 
     def status(self):
         m = self.models()
@@ -64,7 +71,7 @@ class LLM:
     def embed(self, texts, query=False):
         pre = self._prefix(query)
         body = {"model": self.embed_model, "input": [pre + (t or " ")[:3000] for t in texts]}
-        out = self._req("POST", "/embeddings", body, timeout=600)
+        out = self._req("POST", "/embeddings", body, timeout=600, base=self.embed_base)
         data = sorted(out["data"], key=lambda d: d.get("index", 0))
         return [d["embedding"] for d in data]
 

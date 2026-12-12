@@ -178,6 +178,42 @@ def make_server(cfg, log, initial_scan=False):
     threading.Thread(target=watcher, daemon=True).start()
 
     whisper = speech.Whisper(cfg)
+    mjob = {"running": False, "set": None, "file": "", "done": 0, "total": 0, "error": "", "stop": False}
+
+    def models_payload():
+        from . import modelstore
+        builtin = cfg.get("ai_backend") == "builtin"
+        return {"backend": cfg.get("ai_backend"), "chosen": cfg.get("model_set"),
+                "sets": modelstore.status(cfg["models_dir"]) if builtin else {},
+                "recommended": modelstore.recommend(modelstore.detect_devices(cfg)) if builtin else None,
+                "job": {k: v for k, v in mjob.items() if k != "stop"}}
+
+    def download_models(set_id):
+        from . import localai, modelstore
+        from .llm import LLM
+        from .models import ensure_loaded
+        files = [f for f in modelstore.set_files(set_id) if not modelstore.present(cfg["models_dir"], f)]
+        mjob.update(running=True, set=set_id, error="", stop=False, total=sum(f["size"] for f in files), done=0)
+        base = 0
+        try:
+            for f in files:
+                mjob["file"] = f["file"]
+                modelstore.fetch(f, cfg["models_dir"], lambda d, t, b=base: mjob.update(done=b + d),
+                                 lambda: mjob["stop"])
+                base += f["size"]
+            config.save_settings({"model_set": set_id})
+            config.apply_model_set(cfg, set_id)
+            localai.stop_all()
+            eng.llm = LLM(cfg, eng.con)
+            eng._llm_status = None
+            ensure_loaded(cfg, plog)
+            run_job()
+        except modelstore.Cancelled:
+            mjob["error"] = "Download paused. Start it again to continue where it stopped."
+        except (modelstore.DownloadError, OSError, ValueError) as e:
+            mjob["error"] = str(e)
+        finally:
+            mjob.update(running=False, file="")
 
     def settings_payload():
         empty = eng.con.execute("SELECT COUNT(*) FROM items").fetchone()[0] == 0
@@ -268,6 +304,8 @@ def make_server(cfg, log, initial_scan=False):
                                             "ui_version": ui_version()})
                 if u.path == "/api/settings":
                     return self._send(200, settings_payload())
+                if u.path == "/api/models":
+                    return self._send(200, models_payload())
                 if u.path == "/api/real":
                     from . import realfolders
                     return self._send(200, {"folders": realfolders.real_folders(eng.con),
@@ -395,9 +433,8 @@ def make_server(cfg, log, initial_scan=False):
                     except ValueError as e:
                         return self._send(200, {"error": str(e)})
                     changed = {k for k in body["changes"] if cfg.get(k) != new.get(k)}
-                    for k in config.SETTINGS:
-                        if k in new:
-                            cfg[k] = new[k]
+                    for k in body["changes"]:                 # only what was changed: engine ports stay as they are
+                        cfg[k] = new[k]
                     if changed & {"llm_base_url", "chat_model", "embed_model", "vision_model"}:
                         from .llm import LLM
                         eng.llm = LLM(cfg, eng.con)
@@ -405,6 +442,17 @@ def make_server(cfg, log, initial_scan=False):
                     if changed & {"root", "max_read_mb", "private_words"}:
                         run_job()
                     return self._send(200, {"ok": True, **settings_payload()})
+                if u.path == "/api/models":
+                    from . import modelstore
+                    if body.get("action") == "cancel":
+                        mjob["stop"] = True
+                        return self._send(200, {"ok": True})
+                    if body.get("action") == "download" and body.get("set") in modelstore.SETS:
+                        if not mjob["running"] and cfg.get("ai_backend") == "builtin":
+                            threading.Thread(target=download_models, args=(body["set"],), daemon=True).start()
+                            mjob["running"] = True
+                        return self._send(200, models_payload())
+                    return self._send(400, {"error": "unknown action"})
                 if u.path == "/api/real":
                     from . import realfolders
                     act = body.get("action")

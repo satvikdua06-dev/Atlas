@@ -69,6 +69,8 @@ def main():
                   icon=str(icon) if icon.exists() else None)
     if server:
         server.shutdown()
+    from atlas import localai
+    localai.stop_all()
     log("File Atlas app closed")
 
 

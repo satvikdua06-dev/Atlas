@@ -27,6 +27,9 @@ def _run(args, timeout=300):
 
 def ensure_loaded(cfg, log=print):
     """Load chat + embedding models with no idle timeout. Safe to call repeatedly."""
+    if cfg.get("ai_backend") == "builtin":
+        from . import localai
+        return localai.ensure(cfg, log)
     if urlparse(cfg["llm_base_url"]).port != 1234:
         return  # Ollama: set OLLAMA_KEEP_ALIVE=-1 and OLLAMA_MAX_LOADED_MODELS=2 instead
     lms = find_lms()

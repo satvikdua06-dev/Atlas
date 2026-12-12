@@ -33,6 +33,11 @@ def ask_image(cfg, jpeg, prompt, max_tokens):
 
 
 def swap_to_vision(cfg, log):
+    if cfg.get("ai_backend") == "builtin":
+        from . import localai
+        if not localai.to_vision(cfg, log):
+            raise VisionError("the image model could not be started")
+        return
     lms = find_lms()
     if not lms:
         raise VisionError("LM Studio CLI not found")
@@ -48,6 +53,10 @@ def swap_to_vision(cfg, log):
 
 
 def swap_back(cfg, log):
+    if cfg.get("ai_backend") == "builtin":
+        from . import localai
+        localai.back_to_chat(cfg, log)
+        return
     lms = find_lms()
     if lms and cfg["chat_model"] != cfg["vision_model"]:
         _run([lms, "unload", cfg["vision_model"]], timeout=120)
