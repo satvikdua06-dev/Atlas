@@ -20,13 +20,22 @@ SECRET_NAME = re.compile(
 SECRET_CONTENT = re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----|-----BEGIN PGP PRIVATE KEY BLOCK-----")
 
 
+_private = [None]
+
+
+def set_private_words(words):
+    """Extra words (from Settings) that mark a file name as private, matched as whole words."""
+    words = [re.escape(w.strip()) for w in words if w and w.strip()]
+    _private[0] = re.compile(rf"(?i){_W}({'|'.join(words)}){_E}") if words else None
+
+
 def check(path, name, deep=False):
     """'protected', 'incomplete' or None. Reads the first 4 KB of the file, or the first 2 MB when deep (used
     before extracting text, so a key pasted further down a notes file is still caught)."""
     low = name.lower()
     if low.endswith(INCOMPLETE_EXT):
         return "incomplete"
-    if low.endswith(SECRET_EXT) or SECRET_NAME.search(name):
+    if low.endswith(SECRET_EXT) or SECRET_NAME.search(name) or (_private[0] and _private[0].search(name)):
         return "protected"
     try:
         with open(path, "rb") as f:

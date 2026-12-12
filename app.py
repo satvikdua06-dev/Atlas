@@ -25,6 +25,16 @@ def already_running(url):
         return False
 
 
+class Api:
+    """Things the page can ask the window for (window.pywebview.api.*)."""
+
+    def pick_folder(self):
+        import webview
+        kind = webview.FileDialog.FOLDER if hasattr(webview, "FileDialog") else webview.FOLDER_DIALOG
+        got = webview.windows[0].create_file_dialog(kind)
+        return got[0] if got else None
+
+
 def main():
     from atlas import config
     cfg = config.load()
@@ -54,7 +64,7 @@ def main():
 
     icon = BASE / "web" / "icon.ico"
     webview.create_window("File Atlas", url, width=1440, height=900, min_size=(900, 600),
-                          background_color="#0f1115", text_select=True, maximized=True)
+                          background_color="#0f1115", text_select=True, maximized=True, js_api=Api())
     webview.start(private_mode=False, storage_path=str(Path(cfg["db_path"]).parent / "webview"),
                   icon=str(icon) if icon.exists() else None)
     if server:

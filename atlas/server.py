@@ -9,7 +9,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import db, headings
+from . import config, db, headings
 from .config import BASE
 from .engine import Engine
 
@@ -156,13 +156,13 @@ def make_server(cfg, log, initial_scan=False):
         """New, changed or deleted files are picked up within seconds (once a download has finished);
         a full check still runs every watch_minutes as a safety net."""
         from .watch import FolderWatcher
-        every = cfg.get("watch_seconds") or 0
-        full = (cfg.get("watch_minutes") or 0) * 60
-        if not every and not full:
+        if not cfg.get("watch_seconds") and not cfg.get("watch_minutes"):
             return
         w = FolderWatcher(cfg)
         last_full = time.time()
         while True:
+            every = cfg.get("watch_seconds") or 0          # read each time: Settings can change it
+            full = (cfg.get("watch_minutes") or 0) * 60
             time.sleep(every or 30)
             if every and w.poll():
                 if run_job():
@@ -174,6 +174,11 @@ def make_server(cfg, log, initial_scan=False):
                 last_full = time.time()
 
     threading.Thread(target=watcher, daemon=True).start()
+
+    def settings_payload():
+        empty = eng.con.execute("SELECT COUNT(*) FROM items").fetchone()[0] == 0
+        return {"values": {k: cfg.get(k) for k in config.SETTINGS}, "needs_restart_keys": ["port"],
+                "index_empty": empty}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -257,6 +262,8 @@ def make_server(cfg, log, initial_scan=False):
                                             "last": state["last"], "ocr_running": state["ocr"],
                                             "describing": state["describing"], "file_token": file_token,
                                             "ui_version": ui_version()})
+                if u.path == "/api/settings":
+                    return self._send(200, settings_payload())
                 if u.path == "/api/search":
                     return self._send(200, eng.search(qs.get("q", ""), limit=int(qs.get("limit", 40))))
                 if u.path == "/api/tree":
@@ -355,6 +362,22 @@ def make_server(cfg, log, initial_scan=False):
                             state["stop_describe"] = True
                         return self._send(200, {"stopping": True})
                     return self._send(200, {"started": run_job(describe_images=True)})
+                if u.path == "/api/settings":
+                    try:
+                        new = config.save_settings(body.get("changes") or {})
+                    except ValueError as e:
+                        return self._send(200, {"error": str(e)})
+                    changed = {k for k in body["changes"] if cfg.get(k) != new.get(k)}
+                    for k in config.SETTINGS:
+                        if k in new:
+                            cfg[k] = new[k]
+                    if changed & {"llm_base_url", "chat_model", "embed_model", "vision_model"}:
+                        from .llm import LLM
+                        eng.llm = LLM(cfg, eng.con)
+                        eng._llm_status = None
+                    if changed & {"root", "max_read_mb", "private_words"}:
+                        run_job()
+                    return self._send(200, {"ok": True, **settings_payload()})
                 if u.path == "/api/reindex":
                     started = run_job(force_structure=bool(body.get("structure")))
                     return self._send(200, {"started": started})
