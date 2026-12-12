@@ -304,3 +304,10 @@ table.rules .btn { margin-right: .35rem; }
 .dots { display: flex; gap: .35rem; }
 .dots i { width: .55rem; height: .55rem; border-radius: 50%; background: var(--line2); }
 .dots i.on { background: var(--accent); }
+.realbar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .2rem 0 .9rem; }
+.realtag { font-family: var(--f-display); color: var(--ok); border: 1px solid var(--line2); border-radius: 999px; padding: .25rem .7rem; font-size: .85rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modal h4 { margin: .7rem 0 .2rem; font-family: var(--f-display); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; font-size: .8rem; color: var(--soft); }
+.rlist { max-height: 13rem; overflow: auto; display: flex; flex-direction: column; gap: .3rem; padding: .5rem .7rem; background: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-s); font-size: .9rem; }
+.rlist .pick { display: grid; grid-template-columns: 1fr minmax(10rem, 15rem); gap: .6rem; align-items: center; }
+.rlist .pick select { min-height: 2rem; padding: .2rem .4rem; }
+.btn[disabled] { opacity: .5; cursor: default; }

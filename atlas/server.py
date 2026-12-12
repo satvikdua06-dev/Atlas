@@ -265,6 +265,10 @@ def make_server(cfg, log, initial_scan=False):
                                             "ui_version": ui_version()})
                 if u.path == "/api/settings":
                     return self._send(200, settings_payload())
+                if u.path == "/api/real":
+                    from . import realfolders
+                    return self._send(200, {"folders": realfolders.real_folders(eng.con),
+                                            "batches": realfolders.batches(eng.con)})
                 if u.path == "/api/search":
                     return self._send(200, eng.search(qs.get("q", ""), limit=int(qs.get("limit", 40))))
                 if u.path == "/api/tree":
@@ -379,6 +383,23 @@ def make_server(cfg, log, initial_scan=False):
                     if changed & {"root", "max_read_mb", "private_words"}:
                         run_job()
                     return self._send(200, {"ok": True, **settings_payload()})
+                if u.path == "/api/real":
+                    from . import realfolders
+                    act = body.get("action")
+                    try:
+                        if act == "plan":
+                            return self._send(200, realfolders.plan(eng, body["container"], body.get("dest")))
+                        if state["busy"]:
+                            return self._send(200, {"error": "Atlas is updating its list right now. Try again in a moment."})
+                        with eng.lock:
+                            if act == "run":
+                                return self._send(200, realfolders.run(eng, body["container"], body["dest"],
+                                                                       body.get("choices") or {}))
+                            if act == "undo":
+                                return self._send(200, realfolders.undo(eng, int(body["batch"])))
+                    except ValueError as e:
+                        return self._send(200, {"error": str(e)})
+                    return self._send(400, {"error": "unknown action"})
                 if u.path == "/api/reindex":
                     started = run_job(force_structure=bool(body.get("structure")))
                     return self._send(200, {"started": started})

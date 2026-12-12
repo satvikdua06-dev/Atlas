@@ -150,6 +150,7 @@ function treeNode(n, f, depth) {
     selectGroup(row, n, true);
   };
   row.querySelector(".caret").textContent = wrap.classList.contains("closed") ? "▸" : "▾";
+  row.oncontextmenu = (e) => groupMenu(e, n);
   wrap.append(row, kids);
   return wrap;
 }
@@ -229,10 +230,12 @@ function showGroup(n) {
   const topics = n.topics && n.topics.length ? `<div class="topics">${n.topics.map((t) => `<span class="chip">${esc(t)}</span>`).join("")}</div>` : "";
   const descr = n.description ? `<div class="muted small">${esc(n.description)}</div>` : "";
   const aliases = n.aliases && n.aliases.length ? `<span class="muted small">also matched as: ${esc(n.aliases.join(", "))}</span>` : "";
-  $("#results").innerHTML = `<div class="heading"><h2>${esc(n.label)}</h2><span class="muted">${items.length} files</span>${aliases}</div>${descr}${topics}` +
+  $("#results").innerHTML = `<div class="heading"><h2>${esc(n.label)}</h2><span class="muted">${items.length} files</span>${aliases}</div>${descr}${topics}<div id="realbar" class="realbar"></div>` +
     (items.length ? items.map((i) => card({ id: i.id, name: i.name, ext: i.ext, kind: i.cat === "code-project" || i.cat === "game-mod" || i.cat === "tool" || i.cat === "dataset" || i.cat === "folder" ? "bundle" : "file", category: i.cat, kind_id: i.kind_id, place: i.place, anchor: i.anchor, ocr: i.ocr, copies: i.copies, conf: i.conf })).join("")
       : `<div class="empty">No files placed here yet.</div>`);
   bindCards();
+  lastShownNode = n;
+  realBar(n);
 }
 
 // ---------------------------------------------------------------- results

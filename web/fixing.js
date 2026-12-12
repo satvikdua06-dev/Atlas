@@ -217,6 +217,10 @@ async function showSettings() {
         <label class="small" for="st-vision">Image model</label><input id="st-vision" value="${esc(v.vision_model)}">
       </details>
 
+      <label class="label">Changes on disk</label>
+      <div class="muted small">Folders Atlas made real. Undo puts the files back where they were.</div>
+      <div id="st-disk" class="rulelist"></div>
+
       <div id="st-msg" class="msg" role="status"></div>
       <div class="row"><button class="btn primary" id="st-save">Save</button>
         <button class="btn" id="st-rescan">Re-scan everything</button>
@@ -227,6 +231,7 @@ async function showSettings() {
     R.querySelectorAll("[data-w]").forEach((b) => (b.onclick = () => { words.splice(+b.dataset.w, 1); drawWords(); }));
   };
   drawWords();
+  renderDiskChanges($("#st-disk"));
   const addWord = () => { const w = $("#st-word").value.trim(); if (w && !words.includes(w)) words.push(w); $("#st-word").value = ""; drawWords(); };
   $("#st-addword").onclick = addWord;
   $("#st-word").onkeydown = (e) => { if (e.key === "Enter") addWord(); };
@@ -299,3 +304,118 @@ function showGuide(values) {
 
 $("#settings").onclick = showSettings;
 api("/api/settings").then((s) => { if (!s.values.setup_done && s.index_empty) showGuide(s.values); });
+
+// ---------------------------------------------------------------- make it real (move files into real folders)
+const REAL_KINDS = new Set(["topic", "subject", "unit", "heading"]);
+let realCache = null;
+var lastShownNode = null;          // the topic / course / category shown in the middle (set by showGroup)
+function refreshRealBar() { if (lastShownNode && $("#realbar")) realBar(lastShownNode); }
+async function realInfo(fresh) {
+  if (!realCache || fresh) realCache = await api("/api/real");
+  return realCache;
+}
+
+// The bar under a topic / course / unit / category heading: make it real, or show where its real folder is.
+async function realBar(n) {
+  const host = $("#realbar");
+  if (!host || !n.okey || !REAL_KINDS.has(n.kind)) return;
+  const info = await realInfo();
+  const path = info.folders[n.okey];
+  if (!path) {
+    host.innerHTML = `<button class="btn" id="make-real" title="Move these files into a folder on disk">Make this a real folder</button>`;
+    $("#make-real").onclick = () => makeReal(n.okey);
+    return;
+  }
+  host.innerHTML = `<span class="realtag" title="${esc(path)}">▣ Real folder: ${esc(path)}</span>`;
+  const p = await api("/api/real", { action: "plan", container: n.okey, dest: path });
+  const waiting = (p.rows || []).filter((r) => r.action !== "skip").length;
+  if (waiting && $("#realbar") === host) {
+    host.insertAdjacentHTML("beforeend", ` <button class="btn" id="move-new">${waiting} file${waiting === 1 ? "" : "s"} belong here: move them</button>`);
+    $("#move-new").onclick = () => makeReal(n.okey, path);
+  }
+}
+
+async function makeReal(container, dest) {
+  const p = await api("/api/real", { action: "plan", container, dest });
+  if (p.error) return alert(p.error);
+  const move = p.rows.filter((r) => r.action === "move" && !r.also.length);
+  const shared = p.rows.filter((r) => r.action === "move" && r.also.length);
+  const filed = p.rows.filter((r) => r.action === "link");
+  const skip = p.rows.filter((r) => r.action === "skip");
+  const rel = (r) => r.dst.slice(p.dest.length + 1);
+  const box = openModal(`<h3>Make “${esc(p.label)}” a real folder</h3>
+    <p class="muted small">Atlas moves these files on disk into the folder below. You can undo it afterwards.</p>
+    <label class="label" for="rf-dest">Folder</label>
+    <div class="row"><input id="rf-dest" value="${esc(p.dest)}"><button class="btn" id="rf-redo">Update</button></div>
+    ${move.length ? `<h4>Will move (${move.length})</h4><div class="rlist">${move.map((r) => `<div>${esc(r.name)} <span class="muted small">→ ${esc(rel(r))}</span></div>`).join("")}</div>` : ""}
+    ${shared.length ? `<h4>Also in other places (${shared.length})</h4>
+      <p class="muted small">A file can live in one folder. Keep it here, or leave it for the other place to get when you make that one real.</p>
+      <div class="row"><button class="btn" id="rf-allhere">Keep all of these here</button></div>
+      <div class="rlist">${shared.map((r) => `<div class="pick"><span>${esc(r.name)}</span><select data-id="${r.id}">
+        <option value="move">Here: ${esc(p.label)}</option>${r.also.map((a) => `<option value="skip">Leave for ${esc(a.label)}</option>`).join("")}</select></div>`).join("")}</div>` : ""}
+    ${filed.length ? `<h4>Already in another real folder (${filed.length})</h4>
+      <p class="muted small"><b>Link</b> shows the same file in both folders without using more space: edit one and both change. <b>Copy</b> makes a separate copy.</p>
+      <div class="rlist">${filed.map((r) => `<div class="pick"><span>${esc(r.name)} <span class="muted small">${esc(r.reason)}</span></span><select data-id="${r.id}">
+        <option value="link">Link here</option><option value="copy">Copy here</option><option value="skip">Skip</option></select></div>`).join("")}</div>` : ""}
+    ${skip.length ? `<h4>Not moved (${skip.length})</h4><div class="rlist muted">${skip.map((r) => `<div>${esc(r.name)} <span class="small">— ${esc(r.reason)}</span></div>`).join("")}</div>` : ""}
+    <div id="rf-msg" class="msg"></div>
+    <div class="row"><button class="btn primary" id="rf-go"${move.length + shared.length + filed.length ? "" : " disabled"}>Move files</button><button class="btn" id="rf-cancel">Cancel</button></div>`, { wide: true });
+  $("#rf-cancel", box).onclick = () => box.close();
+  $("#rf-redo", box).onclick = () => { box.close(); makeReal(container, $("#rf-dest", box).value.trim()); };
+  const all = $("#rf-allhere", box);
+  if (all) all.onclick = () => box.querySelectorAll(".pick select").forEach((s) => { if (s.options[0].value === "move") s.value = "move"; });
+  $("#rf-go", box).onclick = async () => {
+    const choices = {};
+    box.querySelectorAll("select[data-id]").forEach((s) => (choices[s.dataset.id] = s.value));
+    $("#rf-go", box).disabled = true;
+    $("#rf-msg", box).textContent = "Moving files…";
+    const out = await api("/api/real", { action: "run", container, dest: $("#rf-dest", box).value.trim(), choices });
+    if (out.error) { $("#rf-msg", box).textContent = out.error; $("#rf-msg", box).className = "msg bad"; $("#rf-go", box).disabled = false; return; }
+    box.close();
+    await realInfo(true);
+    await loadTree();
+    refreshRealBar();
+    showRealResult(out, p.label);
+  };
+}
+
+function showRealResult(out, label) {
+  const parts = [out.moved && `${out.moved} moved`, out.linked && `${out.linked} linked`, out.copied && `${out.copied} copied`].filter(Boolean);
+  const box = openModal(`<h3>“${esc(label)}” is now a real folder</h3>
+    <p>${parts.join(", ") || "Nothing needed to move"}.</p>
+    ${out.skipped.length ? `<h4>Not moved</h4><div class="rlist muted">${out.skipped.map((s) => `<div>${esc(s.name)} <span class="small">— ${esc(s.reason)}</span></div>`).join("")}</div>` : ""}
+    <div class="row"><button class="btn primary" id="rr-ok">Done</button><button class="btn" id="rr-undo">Undo</button></div>`);
+  $("#rr-ok", box).onclick = () => box.close();
+  $("#rr-undo", box).onclick = async () => { box.close(); await undoBatch(out.batch); };
+}
+
+async function undoBatch(batch) {
+  const res = await api("/api/real", { action: "undo", batch });
+  if (res.error) return alert(res.error);
+  await realInfo(true);
+  await loadTree();
+  refreshRealBar();
+  const box = openModal(`<h3>Undone</h3>
+    <p>${res.restored} file${res.restored === 1 ? "" : "s"} put back${res.removed ? `, ${res.removed} link${res.removed === 1 ? "" : "s"} or cop${res.removed === 1 ? "y" : "ies"} removed` : ""}.</p>
+    ${res.kept.length ? `<h4>Left in place</h4><div class="rlist muted">${res.kept.map((k) => `<div>${esc(k.name)} <span class="small">— ${esc(k.reason)}</span></div>`).join("")}</div>` : ""}
+    <div class="row"><button class="btn primary" id="ud-ok">Done</button></div>`);
+  $("#ud-ok", box).onclick = () => box.close();
+}
+
+async function renderDiskChanges(host) {
+  const info = await realInfo(true);
+  const bs = info.batches;
+  host.innerHTML = bs.length ? bs.map((b) => {
+    const s = b.summary || {};
+    const what = [s.moved && `${s.moved} moved`, s.linked && `${s.linked} linked`, s.copied && `${s.copied} copied`].filter(Boolean).join(", ") || "nothing moved";
+    return `<div class="rule${b.undone ? " off" : ""}"><div class="sent"><b>${esc(b.label)}</b> → ${esc(b.dest)}<div class="muted small">${new Date(b.created * 1000).toLocaleString()} · ${what}${b.undone ? " · undone" : ""}</div></div>
+      <span></span><div class="acts">${b.undone ? "" : `<button class="btn" data-undo="${b.id}">Undo</button>`}</div></div>`;
+  }).join("") : `<div class="muted small">Nothing yet. Use <b>Make this a real folder</b> on a topic, course, unit or category.</div>`;
+  host.querySelectorAll("[data-undo]").forEach((b) => (b.onclick = async () => { await undoBatch(+b.dataset.undo); renderDiskChanges(host); }));
+}
+
+function groupMenu(e, n) {
+  if (!n.okey || !REAL_KINDS.has(n.kind)) return;
+  e.preventDefault();
+  showMenu(e.clientX, e.clientY, [{ label: "Make this a real folder…", run: () => makeReal(n.okey) }]);
+}

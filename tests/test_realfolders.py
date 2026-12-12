@@ -178,3 +178,38 @@ def test_course_units_get_subfolders(world):
     assert p["dest"] == str(root / "Courses" / "Psychology (PTS)")
     assert rows[a]["dst"] == str(root / "Courses" / "Psychology (PTS)" / "Unit 4 - Health and Wellbeing" / "Coping.pdf")
     assert rows[b]["dst"] == str(root / "Courses" / "Psychology (PTS)" / "Overview.pptx")
+
+
+def test_api_plan_run_undo(world, monkeypatch):
+    import json
+    import threading
+    import urllib.request
+    from atlas import models
+    from test_api import free_port
+    eng, con, root, file, in_topic, t = world
+    a = file("a.pdf")
+    in_topic(a)
+    monkeypatch.setattr(models, "ensure_loaded", lambda cfg, log: None)
+    cfg = dict(eng.cfg, port=free_port(), watch_minutes=0, watch_seconds=0)
+    from atlas.server import make_server
+    server, url = make_server(cfg, lambda m: None)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def call(path, body=None):
+        req = urllib.request.Request(url.rstrip("/") + path, headers={"X-Atlas": "1", "Content-Type": "application/json"},
+                                     data=json.dumps(body).encode() if body is not None else None,
+                                     method="POST" if body is not None else "GET")
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.loads(r.read())
+    try:
+        c = container_of(con, t)
+        p = call("/api/real", {"action": "plan", "container": c})
+        assert p["rows"][0]["action"] == "move"
+        out = call("/api/real", {"action": "run", "container": c, "dest": p["dest"], "choices": {}})
+        assert out["moved"] == 1 and (root / "ONGC" / "a.pdf").exists()
+        got = call("/api/real")
+        assert got["folders"][c] == p["dest"] and got["batches"][0]["id"] == out["batch"]
+        assert call("/api/real", {"action": "undo", "batch": out["batch"]})["restored"] == 1
+        assert "error" in call("/api/real", {"action": "run", "container": c, "dest": str(root.parent), "choices": {}})
+    finally:
+        server.shutdown()
