@@ -30,3 +30,7 @@ Thumbs.db
 .env
 *.pem
 *.key
+
+# App builds
+build/
+dist/

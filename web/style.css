@@ -325,3 +325,11 @@ table.rules .btn { margin-right: .35rem; }
 .proposal .rlist label { display: flex; gap: .5rem; align-items: center; }
 @media (max-width: 75rem) { .tell span { display: none; } .tell { padding: .45rem .6rem; } }
 .msg:empty { display: none; }
+.sets { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: .6rem; }
+.set { display: flex; flex-direction: column; gap: .25rem; padding: .8rem .9rem; border: 1px solid var(--line2); border-radius: var(--radius); background: var(--ink); cursor: pointer; }
+.set:has(input:checked) { border-color: var(--accent); background: var(--sel); }
+.set input { accent-color: var(--accent); align-self: flex-start; }
+.set .t { font-family: var(--f-display); font-weight: 600; font-size: 1.05rem; }
+.set .rec { font-family: var(--f-body); font-weight: 600; font-size: .75rem; color: var(--ok); margin-left: .3rem; }
+.bar { height: .55rem; border-radius: 999px; background: var(--line); overflow: hidden; margin-top: .6rem; }
+.bar i { display: block; height: 100%; background: var(--accent); transition: width .4s; }

@@ -209,7 +209,8 @@ async function showSettings() {
       <div class="chips" id="st-words"></div>
       <div class="row"><input id="st-word" placeholder="add a word, e.g. salary"><button class="btn" id="st-addword">Add</button></div>
 
-      <details class="adv"><summary class="label">Advanced: AI models</summary>
+      <div id="st-models-wrap" class="hidden"><label class="label">AI quality</label><div id="st-models"></div></div>
+      <details class="adv" id="st-adv"><summary class="label">Advanced: AI models</summary>
         <div class="muted small">Atlas only talks to AI running on this computer.</div>
         <label class="small" for="st-url">AI server address</label><input id="st-url" value="${esc(v.llm_base_url)}">
         <label class="small" for="st-chat">Chat model</label><input id="st-chat" value="${esc(v.chat_model)}">
@@ -232,6 +233,11 @@ async function showSettings() {
   };
   drawWords();
   renderDiskChanges($("#st-disk"));
+  if (v.ai_backend === "builtin") {
+    $("#st-models-wrap").classList.remove("hidden");
+    $("#st-adv").classList.add("hidden");
+    modelPicker($("#st-models"));
+  }
   const addWord = () => { const w = $("#st-word").value.trim(); if (w && !words.includes(w)) words.push(w); $("#st-word").value = ""; drawWords(); };
   $("#st-addword").onclick = addWord;
   $("#st-word").onkeydown = (e) => { if (e.key === "Enter") addWord(); };
@@ -241,8 +247,9 @@ async function showSettings() {
   const msg = (t, kind) => { const m = $("#st-msg"); m.textContent = t; m.className = "msg " + (kind || ""); };
   $("#st-save").onclick = async () => {
     const want = { root: $("#st-root").value.trim(), max_read_mb: +$("#st-mb").value, watch_seconds: +$("#st-watch").value,
-                   auto_ocr: $("#st-ocr").checked, private_words: words, llm_base_url: $("#st-url").value.trim(),
-                   chat_model: $("#st-chat").value.trim(), embed_model: $("#st-embed").value.trim(), vision_model: $("#st-vision").value.trim() };
+                   auto_ocr: $("#st-ocr").checked, private_words: words };
+    if (v.ai_backend !== "builtin") Object.assign(want, { llm_base_url: $("#st-url").value.trim(),
+                   chat_model: $("#st-chat").value.trim(), embed_model: $("#st-embed").value.trim(), vision_model: $("#st-vision").value.trim() });
     const changes = Object.fromEntries(Object.entries(want).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(v[k])));
     if (!Object.keys(changes).length) return msg("Nothing changed.");
     if (changes.root && !confirm(`Organise ${changes.root} instead of ${v.root}? Files from the old folder leave the list (your rules stay).`)) return;
@@ -261,6 +268,7 @@ function showGuide(values) {
   const box = openModal(`<div id="g-body"></div>
     <div class="row guide-nav"><span class="dots" id="g-dots"></span><span class="spacer"></span>
       <button class="btn" id="g-back">Back</button><button class="btn primary" id="g-next">Next</button></div>`, { wide: true });
+  const builtin = values.ai_backend === "builtin";
   const screens = [
     () => `<h3>File Atlas keeps your downloads findable</h3>
       <p>It reads what is in each file, then sorts it into <b>topics</b> (like a course or a project) and <b>categories</b> (like Photos or Receipts).</p>
@@ -270,6 +278,9 @@ function showGuide(values) {
       <div class="row"><input id="g-root" value="${esc(root)}">${window.pywebview ? `<button class="btn" id="g-browse">Browse…</button>` : ""}</div>
       <p class="muted small">Most people choose Downloads. You can change this later in Settings.</p>
       <div id="g-msg" class="msg"></div>`,
+    ...(builtin ? [() => `<h3>Choose the AI that runs on this computer</h3>
+      <p class="muted small">Atlas reads and sorts your files with AI that runs here, on your own computer. Pick one; you can change it later in Settings.</p>
+      <div id="g-models"></div>`] : []),
     () => `<h3>When Atlas gets something wrong</h3>
       <p>Click <b>Wrong place?</b> on any file, or right-click it in the list on the left. Pick where it belongs.</p>
       <p>Tick <b>Remember for similar files</b> and Atlas learns from it. For a fixed rule, like “files named IMG… are photos”, open <b>Rules</b>.</p>`,
@@ -279,6 +290,7 @@ function showGuide(values) {
     $("#g-dots", box).innerHTML = screens.map((_, i) => `<i class="${i === step ? "on" : ""}"></i>`).join("");
     $("#g-back", box).classList.toggle("hidden", step === 0);
     $("#g-next", box).textContent = step === screens.length - 1 ? "Start" : "Next";
+    if ($("#g-models", box)) modelPicker($("#g-models", box));
     const b = $("#g-browse", box);
     if (b) b.onclick = async () => { const p = await window.pywebview.api.pick_folder(); if (p) $("#g-root", box).value = p; };
   };
@@ -418,4 +430,49 @@ function groupMenu(e, n) {
   if (!n.okey || !REAL_KINDS.has(n.kind)) return;
   e.preventDefault();
   showMenu(e.clientX, e.clientY, [{ label: "Make this a real folder…", run: () => makeReal(n.okey) }]);
+}
+
+// ---------------------------------------------------------------- AI models (installed app: built-in engine)
+const gb = (n) => (n / 1e9).toFixed(n >= 1e10 ? 0 : 1) + " GB";
+async function modelPicker(host, onReady) {
+  let st = await api("/api/models");
+  if (st.backend !== "builtin") { host.innerHTML = ""; return; }
+  let timer = 0;
+  const draw = () => {
+    const j = st.job;
+    host.innerHTML = `<div class="sets">${Object.entries(st.sets).map(([id, s]) => `<label class="set${st.chosen === id ? " on" : ""}">
+        <input type="radio" name="mset" value="${id}"${(j.running ? j.set === id : (st.chosen === id && s.ready) || (!Object.values(st.sets).some((x) => x.ready) && st.recommended === id)) ? " checked" : ""}${j.running ? " disabled" : ""}>
+        <span class="t">${esc(s.label)}${st.recommended === id ? ' <span class="rec">recommended for this computer</span>' : ""}</span>
+        <span class="muted small">${esc(s.about)}</span>
+        <span class="small">${s.ready ? "Downloaded" : s.to_download < s.size ? `${gb(s.to_download)} left to download` : `${gb(s.size)} download`}${st.chosen === id && s.ready ? " · in use" : ""}</span>
+      </label>`).join("")}</div>
+      ${j.running ? `<div class="bar"><i style="width:${j.total ? (100 * j.done / j.total).toFixed(1) : 0}%"></i></div>
+        <div class="muted small">Downloading ${esc(j.file)} · ${gb(j.done)} of ${gb(j.total)}. You can keep using Atlas.</div>
+        <div class="row"><button class="btn" id="m-stop">Pause download</button></div>`
+      : `${j.error ? `<div class="msg bad">${esc(j.error)}</div>` : ""}
+        <div class="row"><button class="btn primary" id="m-go">Download and use</button></div>
+        <div class="muted small">Downloaded once from huggingface.co and checked. After that, Atlas never uses the internet.</div>`}`;
+    const go = $("#m-go", host);
+    if (go) {
+      const sel = () => (host.querySelector("input[name=mset]:checked") || {}).value;
+      const setLabel = () => { const s = st.sets[sel()]; if (s) go.textContent = s.ready ? (st.chosen === sel() ? "In use" : "Use this") : "Download and use"; go.disabled = !!(s && s.ready && st.chosen === sel()); };
+      host.querySelectorAll("input[name=mset]").forEach((r) => (r.onchange = setLabel));
+      setLabel();
+      go.onclick = async () => { st = await api("/api/models", { action: "download", set: sel() }); draw(); poll(); };
+    }
+    const stop = $("#m-stop", host);
+    if (stop) stop.onclick = () => api("/api/models", { action: "cancel" });
+  };
+  const poll = () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      if (!document.body.contains(host)) return;
+      st = await api("/api/models");
+      draw();
+      if (st.job.running) poll();
+      else if (onReady && st.sets[st.chosen] && st.sets[st.chosen].ready) onReady();
+    }, 1000);
+  };
+  draw();
+  if (st.job.running) poll();
 }

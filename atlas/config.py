@@ -140,7 +140,8 @@ def load():
     cfg = dict(DEFAULTS)
     if FROZEN:
         cfg.update(ai_backend="builtin", port=8770)
-    for p in (BASE / "config.json", settings_path()):   # settings: config.local.json here, settings.json installed
+    # a checkout reads config.json then config.local.json; the installed app only its own settings.json
+    for p in ([] if FROZEN else [BASE / "config.json"]) + [settings_path()]:
         if p.exists():
             cfg.update(json.loads(p.read_text(encoding="utf-8")))
     cfg["root"] = os.path.abspath(os.path.expandvars(os.path.expanduser(cfg["root"])))
