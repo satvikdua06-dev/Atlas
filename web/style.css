@@ -150,6 +150,14 @@ button { cursor: pointer; }
 .elsewhere { margin-top: 1.2rem; opacity: .9; }
 .elsewhere summary { cursor: pointer; color: var(--soft); font-size: .9rem; margin-bottom: .6rem; }
 
+/* in-app viewer */
+#viewer.on { display: flex; flex-direction: column; }
+.viewer-bar { display: flex; align-items: center; gap: .5rem; padding: .55rem 1rem; border-bottom: 1px solid var(--line); background: var(--panel); }
+.viewer-name { font-family: var(--f-display); font-weight: 600; font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.viewer-body { flex: 1; min-height: 0; display: flex; background: #0b0f15; }
+.viewer-body iframe { flex: 1; width: 100%; height: 100%; border: 0; background: #fff; }
+.viewer-body img { margin: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
+
 /* start screen */
 .start { max-width: 46rem; margin: 2.5rem auto; }
 .start h2 { font-family: var(--f-display); font-size: 2rem; font-weight: 600; margin: 0 0 .4rem; }

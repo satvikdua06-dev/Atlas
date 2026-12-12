@@ -309,3 +309,21 @@ def test_course_preview_lists_unplaced_lookalikes(api):
     con.commit()
     got = call("/api/preview", {"item": ids["logo"], "target_type": "course", "target": f"{sid}|4"})["items"]
     assert [g["id"] for g in got] == [ids["badge"]]
+
+
+def test_read_scans_are_not_flagged_unread(api):
+    call, ids, con = api
+    con.execute("UPDATE items SET needs_ocr=2 WHERE id=?", (ids["prop"],))
+    con.execute("UPDATE items SET needs_ocr=1 WHERE id=?", (ids["logo"],))
+    con.commit()
+    db.bump_version(con)
+    tree = call("/api/tree")
+    flat = {}
+    def walk(n):
+        for i in n["items"]:
+            flat[i["id"]] = i
+        for c in n["children"]:
+            walk(c)
+    for s in tree:
+        walk(s)
+    assert flat[ids["prop"]]["ocr"] is False and flat[ids["logo"]]["ocr"] is True

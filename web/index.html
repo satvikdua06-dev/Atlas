@@ -36,6 +36,7 @@
     <nav class="tabs">
       <button data-tab="results" class="on">Results</button>
       <button data-tab="graph">Network</button>
+      <button data-tab="viewer" id="viewer-tab" class="hidden">Viewer</button>
       <span class="spacer"></span>
       <div class="tools">
         <button id="describe" class="ghost hidden" title="Describe images with the local vision model">Describe images</button>
@@ -45,6 +46,16 @@
       </div>
     </nav>
     <div id="results" class="pane on"></div>
+    <div id="viewer" class="pane">
+      <div class="viewer-bar">
+        <span id="viewer-name" class="viewer-name"></span>
+        <span class="spacer"></span>
+        <button id="viewer-open" class="btn">Open in default app</button>
+        <button id="viewer-reveal" class="btn">Show in folder</button>
+        <button id="viewer-close" class="btn" title="Close the viewer">Close</button>
+      </div>
+      <div id="viewer-body" class="viewer-body"></div>
+    </div>
     <div id="graph" class="pane">
       <div class="graph-bar">
         <select id="scope" title="What to show">

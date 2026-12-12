@@ -15,7 +15,10 @@ let treeData = [];
 let lastResultIds = new Set();
 let selectedRow = null;
 let indexVersion = null;
-let HEAD = {};            // heading id -> {name, group, group_name}
+let HEAD = {};
+let fileToken = null;     // per-run link token for the in-app viewer
+const VIEW_EXT = new Set([".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"]);
+const canView = (ext) => VIEW_EXT.has((ext || "").toLowerCase());            // heading id -> {name, group, group_name}
 const GROUP_ORDER = ["study", "work", "records", "images", "design", "media", "code", "games", "software", "communication", "protected", "other"];
 const gclass = (group) => group ? "g-" + (GROUP_ORDER.includes(group) ? group : "other") : "";
 const groupOfKind = (kid) => (HEAD[kid] && HEAD[kid].group) || (kid ? kid.split(".")[0] : "");
@@ -40,6 +43,7 @@ setTextSize((() => { try { return localStorage.getItem("atlas-text") || "m"; } c
 async function refreshStatus() {
   try {
     const s = await api("/api/status");
+    fileToken = s.file_token || fileToken;
     const dot = $("#ai-dot"), lab = $("#ai-label");
     dot.className = "dot " + (s.llm.chat && s.llm.embed ? "ok" : s.llm.online ? "part" : "off");
     lab.textContent = s.describing ? "Describing images…" : s.ocr_running ? "Reading scans…" : s.busy ? "Indexing…" : s.llm.online ? (s.llm.chat && s.llm.embed ? "Local AI ready" : "Local AI: model missing") : "Local AI offline";
@@ -181,7 +185,8 @@ function card(r) {
       ${cat || badges.length ? `<div class="badges">${cat}${badges.join("")}</div>` : ""}
     </div>
     <div class="acts">
-      <button class="btn primary" data-open="${r.id}">Open</button>
+      ${canView(r.ext) && r.kind !== "bundle" ? `<button class="btn primary" data-view="${r.id}" data-ext="${esc(r.ext)}" data-name="${esc(r.name)}" data-page="${r.page || ""}">View</button>` : ""}
+      <button class="btn${canView(r.ext) && r.kind !== "bundle" ? "" : " primary"}" data-open="${r.id}">Open</button>
       <button class="btn" data-reveal="${r.id}">Show in folder</button>
     </div></div>`;
 }
@@ -189,6 +194,7 @@ function card(r) {
 function bindCards(root = $("#results")) {
   root.querySelectorAll(".card").forEach((c) => (c.onclick = () => showDetail(+c.dataset.id)));
   root.querySelectorAll("[data-open]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); api("/api/open", { id: +b.dataset.open }); }));
+  root.querySelectorAll("[data-view]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); viewFile(+b.dataset.view, b.dataset.name, b.dataset.ext, +b.dataset.page || 0); }));
   root.querySelectorAll("[data-reveal]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); api("/api/reveal", { id: +b.dataset.reveal }); }));
 }
 
@@ -283,7 +289,7 @@ async function showDetail(id) {
     <h3>${esc(d.name)}</h3>
     <div class="path">${esc(d.path)}</div>
     <div class="muted small">${esc((d.type || "").replace("-", " "))} · ${fmt(d.size)}${d.pages ? ` · ${d.pages} pages` : ""} · modified ${new Date(d.mtime * 1000).toLocaleDateString()}</div>
-    <div class="row">${d.exists ? `<button class="btn primary" data-open="${d.id}">Open</button><button class="btn" data-reveal="${d.id}">Show in folder</button>` : `<span class="b ocr">file no longer exists</span>`}</div>
+    <div class="row">${d.exists ? `${canView(d.ext) && d.kind === "file" ? `<button class="btn primary" data-view="${d.id}" data-ext="${esc(d.ext)}" data-name="${esc(d.name)}">View</button>` : ""}<button class="btn${canView(d.ext) && d.kind === "file" ? "" : " primary"}" data-open="${d.id}">Open</button><button class="btn" data-reveal="${d.id}">Show in folder</button>` : `<span class="b ocr">file no longer exists</span>`}</div>
     ${await organiserBlock(d)}
     ${d.place ? `<h4>Course</h4><div class="why"><b>${esc(d.place)}</b><br><span class="muted">${esc(d.place_conf || "")} confidence — ${esc(d.place_reason || "")}</span></div>` : ""}
     ${d.note ? `<h4>Note</h4><div class="why">${esc(d.note)}</div>` : ""}
@@ -300,6 +306,37 @@ async function showDetail(id) {
   if (graph) { selectedNode = "i" + id; draw(); }
   setTimeout(resizeCanvas, 0);
 }
+
+// ---------------------------------------------------------------- in-app viewer (PDFs and images)
+let viewing = null;
+async function viewFile(id, name, ext, page) {
+  if (!fileToken) await refreshStatus();
+  viewing = id;
+  const src = `/file/${encodeURIComponent(fileToken)}/${id}`;
+  const body = $("#viewer-body");
+  body.innerHTML = "";
+  if ((ext || "").toLowerCase() === ".pdf") {
+    const f = document.createElement("iframe");
+    f.title = name;
+    f.src = src + (page ? `#page=${page}` : "");
+    body.appendChild(f);
+  } else {
+    const img = document.createElement("img");
+    img.alt = name;
+    img.src = src;
+    body.appendChild(img);
+  }
+  $("#viewer-name").textContent = name + (page ? `  ·  page ${page}` : "");
+  $("#viewer-tab").classList.remove("hidden");
+  switchTab("viewer");
+}
+$("#viewer-open").onclick = () => viewing && api("/api/open", { id: viewing });
+$("#viewer-reveal").onclick = () => viewing && api("/api/reveal", { id: viewing });
+$("#viewer-close").onclick = () => {
+  $("#viewer-body").innerHTML = ""; viewing = null;
+  $("#viewer-tab").classList.add("hidden");
+  switchTab("results");
+};
 
 // ---------------------------------------------------------------- tabs
 function switchTab(t) {

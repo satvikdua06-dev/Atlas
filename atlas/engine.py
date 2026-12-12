@@ -242,7 +242,7 @@ class Engine:
                 res = {
                     "id": item, "name": r["name"], "rel": r["rel"], "kind": r["kind"], "ext": r["ext"],
                     "category": r["category"], "kind_id": r.get("kind_id"), "place": self.place_label(r["node_id"]),
-                    "conf": r["place_conf"], "anchor": bool(r["is_anchor"]), "ocr": bool(r["needs_ocr"]),
+                    "conf": r["place_conf"], "anchor": bool(r["is_anchor"]), "ocr": r["needs_ocr"] == 1,
                     "page": page if page and page > 0 else None, "copies": copies.get(item, 0),
                     "score": round(s / top, 3),
                     "snippet": self._snippet(text, toks) if text and not text.startswith("File name:") else "",

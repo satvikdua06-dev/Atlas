@@ -1,12 +1,15 @@
 """Local web server. Binds to 127.0.0.1 only; rejects foreign Host headers and cross-site API calls."""
 import json
+import os
+import secrets
+import shutil
 import threading
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import db
+from . import db, headings
 from .config import BASE
 from .engine import Engine
 
@@ -29,11 +32,16 @@ def serve(cfg, log, open_browser=True):
         pass
 
 
+VIEWABLE = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+            ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp"}   # never .svg/.html: they can run scripts
+
+
 def make_server(cfg, log, initial_scan=False):
     """Build the HTTP server (not started). initial_scan: pick up changes made since the last run right away."""
     eng = Engine(cfg)
     port = cfg["port"]
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    file_token = secrets.token_urlsafe(18)       # links to files only work for this run of the app
     state = {"busy": False, "log": [], "last": None, "ocr": False, "stop_ocr": False, "describing": False,
              "stop_describe": False}
     job_lock = threading.Lock()
@@ -192,11 +200,49 @@ def make_server(cfg, log, initial_scan=False):
             n = int(self.headers.get("Content-Length") or 0)
             return json.loads(self.rfile.read(n).decode("utf-8") or "{}") if n else {}
 
+        def _file(self, path):
+            """Stream a PDF or image for the in-app viewer: /file/<token>/<item id>."""
+            parts = path.split("/")
+            if len(parts) != 4 or not secrets.compare_digest(parts[2], file_token):
+                return self._send(403, {"error": "bad link"})
+            try:
+                item_id = int(parts[3])
+            except ValueError:
+                return self._send(404, {"error": "not found"})
+            with eng.lock:
+                r = eng.con.execute("SELECT path, ext, kind, kind_id FROM items WHERE id=?", (item_id,)).fetchone()
+            if not r or r["kind"] != "file":
+                return self._send(404, {"error": "not found"})
+            if r["kind_id"] == headings.PROTECTED:
+                return self._send(403, {"error": "protected file"})
+            ctype = VIEWABLE.get((r["ext"] or "").lower())
+            if not ctype:
+                return self._send(415, {"error": "can't be shown in the app"})
+            try:
+                f = open(r["path"], "rb")
+            except OSError:
+                return self._send(404, {"error": "file no longer exists"})
+            with f:
+                size = os.fstat(f.fileno()).st_size
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(size))
+                self.send_header("Content-Disposition", "inline")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                try:
+                    shutil.copyfileobj(f, self.wfile, 1024 * 1024)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass          # the viewer was closed mid-way
+
         def do_GET(self):
             u = urlparse(self.path)
             if not self._guard(u.path):
                 return
             qs = {k: v[0] for k, v in parse_qs(u.query).items()}
+            if u.path.startswith("/file/"):
+                return self._file(u.path)
             try:
                 if u.path in STATIC:
                     fname, ctype = STATIC[u.path]
@@ -204,7 +250,7 @@ def make_server(cfg, log, initial_scan=False):
                 if u.path == "/api/status":
                     return self._send(200, {**eng.stats(), "busy": state["busy"], "log": state["log"][-40:],
                                             "last": state["last"], "ocr_running": state["ocr"],
-                                            "describing": state["describing"]})
+                                            "describing": state["describing"], "file_token": file_token})
                 if u.path == "/api/search":
                     return self._send(200, eng.search(qs.get("q", ""), limit=int(qs.get("limit", 40))))
                 if u.path == "/api/tree":

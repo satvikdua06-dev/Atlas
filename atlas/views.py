@@ -15,7 +15,7 @@ SMART = [("needs-review", "Needs review"), ("recent", "Recently downloaded"), ("
 
 def _slim(i, copies, note=None):
     d = {"id": i["id"], "name": i["name"], "ext": i["ext"], "cat": i["category"], "conf": i["place_conf"],
-         "anchor": bool(i["is_anchor"]), "ocr": bool(i["needs_ocr"]), "copies": copies.get(i["id"], 0),
+         "anchor": bool(i["is_anchor"]), "ocr": i["needs_ocr"] == 1,   # 1 = not read yet, 2 = read "copies": copies.get(i["id"], 0),
          "kind_id": i["kind_id"]}
     if note:
         d["note"] = note

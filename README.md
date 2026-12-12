@@ -40,6 +40,8 @@ receipts, resumes, games, mods and installers.
   name a course, results come only from that course.
 - **Ask AI:** a question in plain words gets an answer written only from your files and the syllabus, with
   numbered sources and **Open** / **Show in folder** buttons. The answer streams in as it's generated.
+- **Built-in viewer:** PDFs and images open in a Viewer tab inside the app (zoom, page thumbnails, search
+  within the PDF), at the page a search result points to. *Open in default app* is one click away.
 - **Network view:** one cluster per course (units around the course, files around the units). Lines
   between courses show how much content they share. Click a course to zoom in.
 - **Treats folders sensibly:** code projects, game mods and tools count as one item each instead of
