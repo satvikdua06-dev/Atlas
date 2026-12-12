@@ -62,7 +62,19 @@ receipts, resumes, games, mods and installers.
   private-key block) are listed by name only: never read, embedded, described or sent to a model.
 - Your index (`data/atlas.db`) holds text extracted from your files. It is git-ignored and stays on your PC.
 
-## Requirements
+## Install (no Python or LM Studio needed)
+Download `FileAtlas-Setup.exe` from the Releases page and run it. Because the installer isn't signed, Windows may show
+"Windows protected your PC": click **More info → Run anyway**.
+
+On first start, a short guide asks which folder to organise. It then offers the AI models that suit your computer:
+- **Standard,** about 5.6 GB, which works on most laptops
+- **Best quality,** about 13.5 GB, for graphics cards with 8 GB or more
+
+They're downloaded once from huggingface.co and checked. After that, Atlas works fully offline. Everything else
+(the AI engine and the speech engine) comes with the installer. To build the installer yourself, see
+[packaging/README.md](packaging/README.md).
+
+## Requirements (running from source)
 - Python 3.10+
 - [LM Studio](https://lmstudio.ai) (or Ollama) with these models downloaded:
 

@@ -44,6 +44,8 @@ class Whisper:
             [self.cfg["whisper_server"], "-m", self.cfg["whisper_model"], "--host", "127.0.0.1", "--port", str(port),
              "-l", self.cfg.get("voice_language", "en"), "-t", str(max(2, (os.cpu_count() or 4) // 2))],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+        from .localai import _tie_to_atlas
+        _tie_to_atlas(self.proc)                   # closes with Atlas, even if Atlas crashes
         self.url = f"http://127.0.0.1:{port}"
         for _ in range(120):                       # the model loads in a second or two
             time.sleep(0.25)

@@ -261,7 +261,7 @@ table.rules .btn { margin-right: .35rem; }
 .modal .now { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
 .modal .now .label { margin-right: .3rem; }
 .modal .org h4 { margin: .7rem 0 .3rem; }
-.modal input:not([type=checkbox]), .settings input:not([type=checkbox]), .modal select {
+.modal input:not([type=checkbox]):not([type=radio]), .settings input:not([type=checkbox]):not([type=radio]), .modal select {
   min-height: 2.4rem; padding: .4rem .65rem; border-radius: var(--radius-s); border: 1px solid var(--line2); background: var(--ink); color: var(--text); width: 100%; }
 .modal .row, .settings .row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
 .modal .row > input, .settings .row > input:not(.num) { flex: 1 1 14rem; width: auto; }
