@@ -1,0 +1,301 @@
+"use strict";
+// Making Atlas easy to correct: the "Wrong place?" dialog, a right-click menu on files, rules in plain words,
+// Settings and the welcome guide. Uses $, esc, api, loadTree, showDetail, switchTab, organiserBlock and
+// bindOrganiser from app.js / organiser.js.
+
+// ---------------------------------------------------------------- a small dialog
+function openModal(html, { wide = false, onClose } = {}) {
+  const opener = document.activeElement;
+  const back = document.createElement("div");
+  back.className = "modal-back";
+  back.innerHTML = `<div class="modal${wide ? " wide" : ""}" role="dialog" aria-modal="true">
+    <button class="close" title="Close" aria-label="Close">×</button>${html}</div>`;
+  document.body.appendChild(back);
+  const box = $(".modal", back);
+  const close = () => {
+    back.remove();
+    document.removeEventListener("keydown", onKey);
+    if (onClose) onClose();
+    if (opener && opener.focus) opener.focus();
+  };
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", onKey);
+  back.addEventListener("mousedown", (e) => { if (e.target === back) close(); });
+  $(".close", box).onclick = close;
+  box.close = close;
+  setTimeout(() => { const f = box.querySelector("select, input, textarea, button:not(.close)"); if (f) f.focus(); }, 0);
+  return box;
+}
+
+// ---------------------------------------------------------------- Wrong place?
+async function openWrongPlace(id) {
+  const d = await api("/api/item?id=" + id);
+  if (d.error) return;
+  await getHeadings();
+  const where = [d.category && d.category.name, d.place, ...(d.topics || []).map((t) => "# " + t.name)].filter(Boolean);
+  const box = openModal(`<h3>Where does <span class="fname">${esc(d.name)}</span> belong?</h3>
+    <div class="now"><span class="label">Now</span> ${where.map((w) => `<span class="chip">${esc(w)}</span>`).join("") || '<span class="muted">nowhere yet</span>'}</div>
+    <p class="muted small">Change any of these. Atlas changes just this file unless you tick <b>Remember for similar files</b>.</p>
+    ${await organiserBlock(d, { compact: true })}`);
+  box.onDone = async () => {
+    box.close();
+    await loadTree();
+    if ($(".layout").classList.contains("with-detail")) showDetail(id);
+  };
+  box.onCancel = () => box.close();
+  bindOrganiser(d, box);
+}
+
+// ---------------------------------------------------------------- right-click menu on a file
+function showMenu(x, y, entries) {
+  closeMenu();
+  const m = document.createElement("div");
+  m.className = "ctxmenu";
+  m.setAttribute("role", "menu");
+  m.innerHTML = entries.map((e, i) => `<button role="menuitem" data-i="${i}">${esc(e.label)}</button>`).join("");
+  document.body.appendChild(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.min(x, innerWidth - r.width - 8) + "px";
+  m.style.top = Math.min(y, innerHeight - r.height - 8) + "px";
+  m.querySelectorAll("button").forEach((b) => (b.onclick = () => { closeMenu(); entries[+b.dataset.i].run(); }));
+  $("button", m).focus();
+  setTimeout(() => document.addEventListener("mousedown", closeMenuOutside), 0);
+  m.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeMenu();
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const bs = [...m.querySelectorAll("button")];
+      const k = bs.indexOf(document.activeElement);
+      bs[(k + (e.key === "ArrowDown" ? 1 : bs.length - 1)) % bs.length].focus();
+    }
+  });
+}
+function closeMenu() { document.querySelectorAll(".ctxmenu").forEach((m) => m.remove()); document.removeEventListener("mousedown", closeMenuOutside); }
+function closeMenuOutside(e) { if (!e.target.closest(".ctxmenu")) closeMenu(); }
+
+function fileMenu(e, item) {
+  e.preventDefault();
+  const entries = [{ label: "Wrong place?", run: () => openWrongPlace(item.id) }];
+  if (canView(item.ext)) entries.push({ label: "View", run: () => viewFile(item.id, item.name, item.ext, 0) });
+  entries.push({ label: "Open", run: () => api("/api/open", { id: item.id }) },
+               { label: "Show in folder", run: () => api("/api/reveal", { id: item.id }) });
+  showMenu(e.clientX, e.clientY, entries);
+}
+
+// ---------------------------------------------------------------- rules in plain words
+const FIELD_LABEL = { description: "What it's about", name: "File name", kind: "What Atlas thinks it is",
+                      extension: "File type", folder: "Folder" };
+const OP_LABEL = { contains: "contains", starts_with: "starts with", equals: "is" };
+const TARGET_LABEL = { category: "Category", topic: "Topic", course: "Course or unit" };
+
+async function renderRules(host) {
+  const data = await api("/api/rules");
+  const rules = data.rules;
+  host.innerHTML = `<div class="heading"><h2>Rules</h2><span class="muted small">Atlas follows these for every file, old and new</span>
+      <span class="spacer"></span><button class="btn primary" id="rule-new">New rule</button></div>
+    ${rules.length ? `<div class="rulelist">${rules.map((r) => `<div class="rule${r.enabled ? "" : " off"}">
+        <div class="sent">If <b>${esc(FIELD_LABEL[r.field] || r.field)}</b> ${esc(r.field === "description" && r.op === "contains" ? "mentions" : OP_LABEL[r.op] || r.op)} “${esc(r.value)}”
+          → put in <b>${esc(r.target_name || r.target)}</b>${r.target_type === "topic" ? ' <span class="muted small">(topic)</span>' : ""}
+          ${r.basis === "name" ? '<div class="muted small">Looks at the name, so a file whose content clearly says otherwise can go elsewhere.</div>' : ""}</div>
+        <span class="cnt">${r.count} file${r.count === 1 ? "" : "s"}</span>
+        <div class="acts"><button class="btn" data-edit="${r.id}">Edit</button>
+          <button class="btn" data-tog="${r.id}">${r.enabled ? "Turn off" : "Turn on"}</button>
+          <button class="btn" data-del="${r.id}">Delete</button></div></div>`).join("")}</div>`
+      : `<div class="empty">No rules yet. A rule says where a kind of file always goes, for example<br>“files named IMG… go in Photos”. Click <b>New rule</b> to make one.</div>`}`;
+  const redo = async () => { await loadTree(); renderRules(host); };
+  $("#rule-new", host).onclick = () => ruleBuilder(null, data.targets, redo);
+  host.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => ruleBuilder(rules.find((r) => r.id === +b.dataset.edit), data.targets, redo)));
+  host.querySelectorAll("[data-tog]").forEach((b) => (b.onclick = async () => { await api("/api/rules", { action: "toggle", id: +b.dataset.tog }); redo(); }));
+  host.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
+    if (confirm("Delete this rule? Files it placed go back to where Atlas would put them.")) { await api("/api/rules", { action: "delete", id: +b.dataset.del }); redo(); }
+  }));
+}
+
+function targetOptions(targets, type, selected) {
+  if (type === "category") {
+    const groups = {};
+    targets.category.forEach((c) => (groups[c.group] = groups[c.group] || []).push(c));
+    return Object.entries(groups).map(([g, list]) => `<optgroup label="${esc(g)}">${list.map((c) =>
+      `<option value="${esc(c.id)}"${String(c.id) === String(selected) ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</optgroup>`).join("");
+  }
+  const list = type === "topic" ? targets.topic.map((t) => ({ v: t.id, n: t.name })) : targets.course.map((c) => ({ v: c.target, n: c.name }));
+  if (!list.length) return `<option value="">(none yet)</option>`;
+  return list.map((x) => `<option value="${esc(x.v)}"${String(x.v) === String(selected) ? " selected" : ""}>${esc(x.n)}</option>`).join("");
+}
+
+function ruleBuilder(rule, targets, onSaved) {
+  const r = rule || { field: "description", op: "contains", value: "", target_type: "category", target: "" };
+  const box = openModal(`<h3>${rule ? "Edit rule" : "New rule"}</h3>
+    <label class="label" for="rb-say">Say it in your own words</label>
+    <div class="row"><input id="rb-say" placeholder="e.g. payment screenshots go in Payment proofs"><button class="btn" id="rb-understand">Fill in</button></div>
+    <div id="rb-msg" class="muted small"></div>
+    <div class="label">Or pick the parts</div>
+    <div class="rulegrid">
+      <span>If</span><select id="rb-field">${Object.entries(FIELD_LABEL).map(([k, v]) => `<option value="${k}"${k === r.field ? " selected" : ""}>${esc(v)}</option>`).join("")}</select>
+      <select id="rb-op">${Object.entries(OP_LABEL).map(([k, v]) => `<option value="${k}"${k === r.op ? " selected" : ""}>${esc(v)}</option>`).join("")}</select>
+      <input id="rb-value" value="${esc(r.value)}" placeholder="a word or phrase">
+      <span>Put in</span><select id="rb-type">${Object.entries(TARGET_LABEL).map(([k, v]) => `<option value="${k}"${k === r.target_type ? " selected" : ""}>${esc(v)}</option>`).join("")}</select>
+      <select id="rb-target" class="wide">${targetOptions(targets, r.target_type, r.target)}</select>
+    </div>
+    <div id="rb-prev" class="rprev muted small"></div>
+    <div class="row"><button class="btn primary" id="rb-save">Save rule</button><button class="btn" id="rb-cancel">Cancel</button></div>`, { wide: true });
+  const q = (s) => $(s, box);
+  const current = () => ({ field: q("#rb-field").value, op: q("#rb-op").value, value: q("#rb-value").value.trim(),
+                           target_type: q("#rb-type").value, target: q("#rb-target").value });
+  let timer = 0;
+  const preview = () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const c = current();
+      if (!c.value) { q("#rb-prev").textContent = "Type a word to see which files it matches."; return; }
+      const p = await api("/api/rules", { action: "preview", rule: c });
+      q("#rb-prev").innerHTML = `This rule matches <b>${p.count}</b> file${p.count === 1 ? "" : "s"} now` +
+        (p.count ? `: ${p.sample.map(esc).join(" · ")}${p.count > p.sample.length ? " …" : ""}` : ".");
+    }, 250);
+  };
+  q("#rb-type").onchange = () => { q("#rb-target").innerHTML = targetOptions(targets, q("#rb-type").value, ""); preview(); };
+  ["#rb-field", "#rb-op", "#rb-target"].forEach((s) => (q(s).onchange = preview));
+  q("#rb-value").oninput = preview;
+  const understand = async () => {
+    const text = q("#rb-say").value.trim();
+    if (!text) return;
+    q("#rb-msg").textContent = "Working it out…";
+    const out = await api("/api/rules", { action: "parse", text });
+    if (out.error) { q("#rb-msg").textContent = out.error; return; }
+    const g = out.rule;
+    q("#rb-field").value = g.field; q("#rb-op").value = g.op; q("#rb-value").value = g.value;
+    q("#rb-type").value = g.target_type; q("#rb-target").innerHTML = targetOptions(targets, g.target_type, g.target);
+    q("#rb-msg").textContent = "Filled in below. Check it, then Save rule.";
+    preview();
+  };
+  q("#rb-understand").onclick = understand;
+  q("#rb-say").onkeydown = (e) => { if (e.key === "Enter") understand(); };
+  q("#rb-cancel").onclick = () => box.close();
+  q("#rb-save").onclick = async () => {
+    const c = current();
+    if (!c.value || !c.target) { q("#rb-prev").textContent = "Fill in a word to look for and where to put the files."; return; }
+    if (rule) await api("/api/rules", { action: "update", rule: { ...c, id: rule.id, enabled: rule.enabled } });
+    else await api("/api/rules", { action: "create", rule: c });
+    box.close();
+    onSaved();
+  };
+  preview();
+}
+
+// ---------------------------------------------------------------- Settings
+async function showSettings() {
+  switchTab("results");
+  shownGroupKey = null;
+  const s = await api("/api/settings");
+  const v = s.values;
+  const words = [...(v.private_words || [])];
+  const R = $("#results");
+  R.innerHTML = `<div class="heading"><h2>Settings</h2></div>
+    <div class="settings">
+      <label class="label" for="st-root">Folder to organise</label>
+      <div class="row"><input id="st-root" value="${esc(v.root)}">${window.pywebview ? `<button class="btn" id="st-browse">Browse…</button>` : ""}</div>
+      <div class="muted small">Atlas lists and reads the files in this folder. Changing it re-scans; files from the old folder leave the list.</div>
+
+      <label class="label" for="st-mb">Large files</label>
+      <div class="row">Files bigger than <input id="st-mb" type="number" min="10" max="100000" value="${v.max_read_mb}" class="num"> MB are listed by name only, not read.</div>
+
+      <label class="label" for="st-watch">New downloads</label>
+      <div class="row">Check for new files every <input id="st-watch" type="number" min="3" max="3600" value="${v.watch_seconds}" class="num"> seconds.</div>
+
+      <label class="check"><input type="checkbox" id="st-ocr"${v.auto_ocr ? " checked" : ""}> Read scanned pages and handwriting automatically</label>
+
+      <label class="label" for="st-word">Private words</label>
+      <div class="muted small">A file whose name contains one of these is listed by name only. Atlas never reads it.</div>
+      <div class="chips" id="st-words"></div>
+      <div class="row"><input id="st-word" placeholder="add a word, e.g. salary"><button class="btn" id="st-addword">Add</button></div>
+
+      <details class="adv"><summary class="label">Advanced: AI models</summary>
+        <div class="muted small">Atlas only talks to AI running on this computer.</div>
+        <label class="small" for="st-url">AI server address</label><input id="st-url" value="${esc(v.llm_base_url)}">
+        <label class="small" for="st-chat">Chat model</label><input id="st-chat" value="${esc(v.chat_model)}">
+        <label class="small" for="st-embed">Search model</label><input id="st-embed" value="${esc(v.embed_model)}">
+        <label class="small" for="st-vision">Image model</label><input id="st-vision" value="${esc(v.vision_model)}">
+      </details>
+
+      <div id="st-msg" class="msg" role="status"></div>
+      <div class="row"><button class="btn primary" id="st-save">Save</button>
+        <button class="btn" id="st-rescan">Re-scan everything</button>
+        <button class="btn" id="st-guide">Show the welcome guide</button></div>
+    </div>`;
+  const drawWords = () => {
+    $("#st-words").innerHTML = words.map((w, i) => `<span class="chip">${esc(w)}<button data-w="${i}" title="Remove">×</button></span>`).join("") || '<span class="muted small">none</span>';
+    R.querySelectorAll("[data-w]").forEach((b) => (b.onclick = () => { words.splice(+b.dataset.w, 1); drawWords(); }));
+  };
+  drawWords();
+  const addWord = () => { const w = $("#st-word").value.trim(); if (w && !words.includes(w)) words.push(w); $("#st-word").value = ""; drawWords(); };
+  $("#st-addword").onclick = addWord;
+  $("#st-word").onkeydown = (e) => { if (e.key === "Enter") addWord(); };
+  if ($("#st-browse")) $("#st-browse").onclick = async () => { const p = await window.pywebview.api.pick_folder(); if (p) $("#st-root").value = p; };
+  $("#st-rescan").onclick = async () => { await api("/api/reindex", { structure: true }); msg("Re-scanning the whole folder. This runs in the background.", "ok"); refreshStatus(); };
+  $("#st-guide").onclick = () => showGuide(v);
+  const msg = (t, kind) => { const m = $("#st-msg"); m.textContent = t; m.className = "msg " + (kind || ""); };
+  $("#st-save").onclick = async () => {
+    const want = { root: $("#st-root").value.trim(), max_read_mb: +$("#st-mb").value, watch_seconds: +$("#st-watch").value,
+                   auto_ocr: $("#st-ocr").checked, private_words: words, llm_base_url: $("#st-url").value.trim(),
+                   chat_model: $("#st-chat").value.trim(), embed_model: $("#st-embed").value.trim(), vision_model: $("#st-vision").value.trim() };
+    const changes = Object.fromEntries(Object.entries(want).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(v[k])));
+    if (!Object.keys(changes).length) return msg("Nothing changed.");
+    if (changes.root && !confirm(`Organise ${changes.root} instead of ${v.root}? Files from the old folder leave the list (your rules stay).`)) return;
+    const out = await api("/api/settings", { changes });
+    if (out.error) return msg(out.error, "bad");
+    Object.assign(v, out.values);
+    msg(changes.root || changes.max_read_mb || changes.private_words ? "Saved. Atlas is updating the list in the background." : "Saved.", "ok");
+    refreshStatus();
+  };
+}
+
+// ---------------------------------------------------------------- welcome guide (first start)
+function showGuide(values) {
+  let step = 0;
+  let root = values.root;
+  const box = openModal(`<div id="g-body"></div>
+    <div class="row guide-nav"><span class="dots" id="g-dots"></span><span class="spacer"></span>
+      <button class="btn" id="g-back">Back</button><button class="btn primary" id="g-next">Next</button></div>`, { wide: true });
+  const screens = [
+    () => `<h3>File Atlas keeps your downloads findable</h3>
+      <p>It reads what is in each file, then sorts it into <b>topics</b> (like a course or a project) and <b>categories</b> (like Photos or Receipts).</p>
+      <p>Search by what you remember, “the ONGC logo I made”, or ask a question about your files.</p>
+      <p class="muted">Everything stays on this computer. Atlas never moves or changes your files unless you ask it to.</p>`,
+    () => `<h3>Which folder should Atlas organise?</h3>
+      <div class="row"><input id="g-root" value="${esc(root)}">${window.pywebview ? `<button class="btn" id="g-browse">Browse…</button>` : ""}</div>
+      <p class="muted small">Most people choose Downloads. You can change this later in Settings.</p>
+      <div id="g-msg" class="msg"></div>`,
+    () => `<h3>When Atlas gets something wrong</h3>
+      <p>Click <b>Wrong place?</b> on any file, or right-click it in the list on the left. Pick where it belongs.</p>
+      <p>Tick <b>Remember for similar files</b> and Atlas learns from it. For a fixed rule, like “files named IMG… are photos”, open <b>Rules</b>.</p>`,
+  ];
+  const draw = () => {
+    $("#g-body", box).innerHTML = screens[step]();
+    $("#g-dots", box).innerHTML = screens.map((_, i) => `<i class="${i === step ? "on" : ""}"></i>`).join("");
+    $("#g-back", box).classList.toggle("hidden", step === 0);
+    $("#g-next", box).textContent = step === screens.length - 1 ? "Start" : "Next";
+    const b = $("#g-browse", box);
+    if (b) b.onclick = async () => { const p = await window.pywebview.api.pick_folder(); if (p) $("#g-root", box).value = p; };
+  };
+  $("#g-back", box).onclick = () => { step--; draw(); };
+  $("#g-next", box).onclick = async () => {
+    if (step === 1) {
+      root = $("#g-root", box).value.trim();
+      if (root !== values.root) {
+        const out = await api("/api/settings", { changes: { root } });
+        if (out.error) { $("#g-msg", box).textContent = out.error; $("#g-msg", box).className = "msg bad"; return; }
+        values.root = root;
+      }
+    }
+    if (step < screens.length - 1) { step++; return draw(); }
+    if (!values.setup_done) await api("/api/settings", { changes: { setup_done: true } });
+    values.setup_done = true;
+    box.close();
+    await api("/api/reindex", {});
+    refreshStatus();
+  };
+  draw();
+}
+
+$("#settings").onclick = showSettings;
+api("/api/settings").then((s) => { if (!s.values.setup_done && s.index_empty) showGuide(s.values); });

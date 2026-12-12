@@ -305,7 +305,21 @@ def rules(eng, body=None):
         r["text"] = learning.describe_rule(r)
         r["target_name"] = _target_name(con, r)
         out.append(r)
-    return {"rules": out}
+    return {"rules": out, "targets": rule_target_lists(con)}
+
+
+def rule_target_lists(con):
+    """Everything a rule can put files in, for the rule builder's last dropdown."""
+    cats = [{"id": h["id"], "name": h["name"], "group": h.get("group_name", "")}
+            for h in headings.load(con) if not h.get("hidden")]
+    tops = [{"id": t["id"], "name": t["name"]} for t in con.execute("SELECT id, name FROM nodes WHERE kind='topic' ORDER BY name")]
+    crs = []
+    for s in con.execute("SELECT id, name, code FROM nodes WHERE kind='subject' ORDER BY name"):
+        key = courses.subject_key(s)
+        crs.append({"target": f"{key}|", "name": s["name"]})
+        for u in con.execute("SELECT num FROM nodes WHERE kind='unit' AND parent=? AND num IS NOT NULL ORDER BY num", (s["id"],)):
+            crs.append({"target": f"{key}|{u['num']}", "name": f"{s['name']} › Unit {u['num']}"})
+    return {"category": cats, "topic": tops, "course": crs}
 
 
 def _target_name(con, r):
@@ -416,24 +430,34 @@ PARSE_ERROR = "Couldn't work that out. Pick the parts below."
 
 
 def _rule_targets(con):
-    """{'category'|'topic'|'course': {lower-case name: target}} for everything a rule can point at."""
+    """{'category'|'topic'|'course': {shown name: target}} for everything a rule can point at."""
     out = {"category": {}, "topic": {}, "course": {}}
     for h in headings.load(con):
         if not h.get("hidden"):
-            out["category"][h["name"].lower()] = h["id"]
+            out["category"][h["name"]] = h["id"]
     for t in con.execute("SELECT id, name FROM nodes WHERE kind='topic'"):
-        out["topic"][t["name"].lower()] = t["id"]
-    subj = {s["id"]: s for s in con.execute("SELECT id, name, code FROM nodes WHERE kind='subject'")}
-    for s in subj.values():
-        key = courses.subject_key(s)
-        for n in filter(None, (s["name"], s["code"])):
-            out["course"][n.lower()] = f"{key}|"
+        out["topic"][t["name"]] = t["id"]
+    subj = {s["id"]: s for s in con.execute("SELECT id, name, code, aliases FROM nodes WHERE kind='subject'")}
+    names = {sid: [n for n in [s["name"], s["code"], *json.loads(s["aliases"] or "[]")] if n] for sid, s in subj.items()}
+    for sid, s in subj.items():
+        for n in names[sid]:
+            out["course"][n] = f"{courses.subject_key(s)}|"
     for u in con.execute("SELECT parent, num FROM nodes WHERE kind='unit'"):
         s = subj.get(u["parent"])
         if s and u["num"] is not None:
-            for n in filter(None, (s["name"], s["code"])):
-                out["course"][f"{n} › unit {u['num']}".lower()] = f"{courses.subject_key(s)}|{u['num']}"
+            for n in names[s["id"]]:
+                out["course"][f"{n} › Unit {u['num']}"] = f"{courses.subject_key(s)}|{u['num']}"
     return out
+
+
+def _lookup(table, name):
+    """Match a model's answer to a real name, ignoring case, spaces and punctuation ('PTS unit 4' = 'PTS › Unit 4')."""
+    from .textutil import squash
+    want = squash(name or "")
+    for shown, target in table.items():
+        if want and squash(shown) == want:
+            return target
+    return None
 
 
 def parse_rule(eng, text):
@@ -448,9 +472,21 @@ def parse_rule(eng, text):
                              "target_type": {"type": "string", "enum": ["category", "topic", "course"]},
                              "target_name": {"type": "string"}}}
     labels = "; ".join(f"{k} = {v}" for k, v in learning.FIELD_LABEL.items())
-    system = ("You turn a person's sentence about sorting files into one rule. Fields: " + labels + ". "
-              "Use 'description' when the sentence is about what a file shows or says, 'name' for words in the file "
-              "name, 'extension' for file types like pdf. 'value' is one short word or phrase to look for. "
+    system = ("You turn a person's sentence about sorting files into one rule: WHICH files (field, op, value) and "
+              "WHERE they go (target_type, target_name). Fields: " + labels + ".\n"
+              "- 'value' is the clue that picks out the files, never the place they go to.\n"
+              "- Use field 'description' when the sentence says what files show or are about (screenshots of payments, "
+              "photos of receipts, notes on stress). Use 'name' only when the sentence talks about the file name "
+              "(named, called, starting with). Use 'extension' for file types like pdf or mp3.\n"
+              "- Keep 'value' to the one or two most telling words. Use 'contains' unless the sentence says 'starts "
+              "with' or 'is exactly'. Do not use field 'kind' or 'folder' unless the sentence names one.\n"
+              "Examples:\n"
+              "'payment screenshots go in Payment proofs' -> description contains 'payment', category "
+              "'Cheques & payment proofs'\n"
+              "'files named IMG are photos' -> name starts_with 'IMG', category 'Photos'\n"
+              "'all mp3 files are music' -> extension equals 'mp3', category 'Music'\n"
+              "'notes about stress go in PTS unit 4' -> description contains 'stress', course 'PTS › Unit 4'\n"
+              "A course or unit is target_type 'course'; keep the unit number when the sentence gives one.\n"
               "target_name must be copied exactly from one of these lists.\n"
               f"Categories: {', '.join(h['name'] for h in headings.load(eng.con) if not h.get('hidden'))}\n"
               f"Topics: {', '.join(names['topic']) or '(none)'}\n"
@@ -463,7 +499,12 @@ def parse_rule(eng, text):
     if not isinstance(got, dict):
         return {"error": PARSE_ERROR}
     t, value = got.get("target_type"), (got.get("value") or "").strip()
-    target = targets.get(t, {}).get((got.get("target_name") or "").strip().lower())
+    target = _lookup(targets.get(t, {}), got.get("target_name"))
+    for other in ("course", "topic", "category"):           # the model named a real place but picked the wrong kind
+        if target is None and other != t:
+            target = _lookup(targets[other], got.get("target_name"))
+            if target is not None:
+                t = other
     if not value or target is None or got.get("field") not in learning.FIELD_LABEL or got.get("op") not in learning.OPS:
         return {"error": PARSE_ERROR}
     return {"rule": {"field": got["field"], "op": got["op"], "value": value, "target_type": t, "target": target}}

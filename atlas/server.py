@@ -18,7 +18,8 @@ STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/app.js": ("app.js", "application/javascript; charset=utf-8"),
           "/style.css": ("style.css", "text/css; charset=utf-8"),
           "/graph.js": ("graph.js", "application/javascript; charset=utf-8"),
-          "/organiser.js": ("organiser.js", "application/javascript; charset=utf-8")}
+          "/organiser.js": ("organiser.js", "application/javascript; charset=utf-8"),
+          "/fixing.js": ("fixing.js", "application/javascript; charset=utf-8")}
 
 
 def serve(cfg, log, open_browser=True):

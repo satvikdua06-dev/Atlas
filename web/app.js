@@ -136,6 +136,7 @@ function treeNode(n, f, depth) {
       const ext = (i.ext || "").replace(".", "").slice(0, 4) || (i.cat === "folder" || i.cat === "code-project" ? "dir" : "—");
       d.innerHTML = `<span class="ext">${esc(ext)}</span><span class="nm">${i.anchor ? "⚓ " : ""}${esc(i.name)}${i.copies ? `  ×${i.copies + 1}` : ""}</span>`;
       d.onclick = (e) => { e.stopPropagation(); openFromTree(row, n, d, i.id); };
+      d.oncontextmenu = (e) => fileMenu(e, i);
       kids.appendChild(d);
     }
   };
@@ -258,6 +259,7 @@ function card(r) {
       ${canView(r.ext) && r.kind !== "bundle" ? `<button class="btn primary" data-view="${r.id}" data-ext="${esc(r.ext)}" data-name="${esc(r.name)}" data-page="${r.page || ""}">View</button>` : ""}
       <button class="btn${canView(r.ext) && r.kind !== "bundle" ? "" : " primary"}" data-open="${r.id}">Open</button>
       <button class="btn" data-reveal="${r.id}">Show in folder</button>
+      <button class="btn wrong" data-wrong="${r.id}" title="Put it in a different category, course or topic">Wrong place?</button>
     </div></div>`;
 }
 
@@ -266,6 +268,7 @@ function bindCards(root = $("#results")) {
   root.querySelectorAll("[data-open]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); api("/api/open", { id: +b.dataset.open }); }));
   root.querySelectorAll("[data-view]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); viewFile(+b.dataset.view, b.dataset.name, b.dataset.ext, +b.dataset.page || 0); }));
   root.querySelectorAll("[data-reveal]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); api("/api/reveal", { id: +b.dataset.reveal }); }));
+  root.querySelectorAll("[data-wrong]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); openWrongPlace(+b.dataset.wrong); }));
 }
 
 document.querySelectorAll(".mode button").forEach((b) => (b.onclick = () => {
@@ -360,7 +363,7 @@ async function showDetail(id) {
     <h3>${esc(d.name)}</h3>
     <div class="path">${esc(d.path)}</div>
     <div class="muted small">${esc((d.type || "").replace("-", " "))} · ${fmt(d.size)}${d.pages ? ` · ${d.pages} pages` : ""} · modified ${new Date(d.mtime * 1000).toLocaleDateString()}</div>
-    <div class="row">${d.exists ? `${canView(d.ext) && d.kind === "file" ? `<button class="btn primary" data-view="${d.id}" data-ext="${esc(d.ext)}" data-name="${esc(d.name)}">View</button>` : ""}<button class="btn${canView(d.ext) && d.kind === "file" ? "" : " primary"}" data-open="${d.id}">Open</button><button class="btn" data-reveal="${d.id}">Show in folder</button>` : `<span class="b ocr">file no longer exists</span>`}</div>
+    <div class="row">${d.exists ? `${canView(d.ext) && d.kind === "file" ? `<button class="btn primary" data-view="${d.id}" data-ext="${esc(d.ext)}" data-name="${esc(d.name)}">View</button>` : ""}<button class="btn${canView(d.ext) && d.kind === "file" ? "" : " primary"}" data-open="${d.id}">Open</button><button class="btn" data-reveal="${d.id}">Show in folder</button><button class="btn wrong" data-wrong="${d.id}">Wrong place?</button>` : `<span class="b ocr">file no longer exists</span>`}</div>
     ${await organiserBlock(d)}
     ${d.place ? `<h4>Course</h4><div class="why"><b>${esc(d.place)}</b><br><span class="muted">${esc(d.place_conf || "")} confidence — ${esc(d.place_reason || "")}</span></div>` : ""}
     ${d.note ? `<h4>Note</h4><div class="why">${esc(d.note)}</div>` : ""}

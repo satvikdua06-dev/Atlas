@@ -64,3 +64,11 @@ def test_course_rule_target_name(con):
                         "target": "pts|4"}, reapply=False)
     r = views.rules(e)["rules"][0]
     assert r["target_name"] == "Psychology › Unit 4"
+
+
+def test_rules_lists_targets_for_the_builder(con):
+    make_course(con, name="Psychology", code="PTS", units=(1, 2))
+    tg = views.rules(eng_for(con))["targets"]
+    assert {"target": "pts|2", "name": "Psychology › Unit 2"} in tg["course"]
+    assert {"target": "pts|", "name": "Psychology"} in tg["course"]
+    assert any(c["id"] == "records.payments" for c in tg["category"])

@@ -53,3 +53,17 @@ def test_parse_never_saves(con):
     parse(con, {"field": "description", "op": "contains", "value": "payment",
                 "target_type": "category", "target_name": "Cheques & payment proofs"})
     assert con.execute("SELECT COUNT(*) FROM rules").fetchone()[0] == 0
+
+
+def test_parse_course_by_alias_and_loose_wording(con):
+    make_course(con, name="Psychology, Technology, & Society", code="", aliases=("PTS",))
+    out, _ = parse(con, {"field": "description", "op": "contains", "value": "stress", "target_type": "course",
+                         "target_name": "PTS unit 4"})
+    assert out["rule"]["target"].endswith("|4")
+
+
+def test_parse_finds_target_under_another_type(con):
+    make_course(con, name="Psychology", code="PTS")
+    out, _ = parse(con, {"field": "description", "op": "contains", "value": "stress", "target_type": "category",
+                         "target_name": "PTS › Unit 4"})
+    assert out["rule"]["target_type"] == "course" and out["rule"]["target"] == "pts|4"

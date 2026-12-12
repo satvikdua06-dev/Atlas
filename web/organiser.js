@@ -50,7 +50,7 @@ const SOURCE = { manual: "set by you", rule: "your rule", example: "learned from
                  entity: "Atlas found the subject", copy: "same as its original" };
 
 // ---------------------------------------------------------------- details panel block
-async function organiserBlock(d) {
+async function organiserBlock(d, { compact = false } = {}) {
   const hs = await getHeadings();
   const groups = {};
   hs.filter((h) => !h.hidden).forEach((h) => (groups[h.group_name] = groups[h.group_name] || []).push(h));
@@ -74,44 +74,43 @@ async function organiserBlock(d) {
     <div class="topics">${chips || '<span class="muted small">not in any topic</span>'}</div>
     <div class="row"><input id="topic-add" list="topic-names" placeholder="+ add to topic (or type a new one)"><datalist id="topic-names">${topicList().map((t) => `<option value="${esc(t.name)}">`).join("")}</datalist></div>
     <div id="teach" class="teach hidden"></div>
-    ${labs ? `<div class="badges">${labs}</div>` : ""}
-    ${d.description ? `<h4>What it is</h4><div class="why">${esc(d.description)}</div>` : ""}
-    ${d.connections && d.connections.length ? `<h4>Connected to</h4>` + d.connections.map((c) =>
+    ${!compact && labs ? `<div class="badges">${labs}</div>` : ""}
+    ${!compact && d.description ? `<h4>What it is</h4><div class="why">${esc(d.description)}</div>` : ""}
+    ${!compact && d.connections && d.connections.length ? `<h4>Connected to</h4>` + d.connections.map((c) =>
       `<a class="lnk" data-id="${c.id}">${esc(c.name)}<small>${esc(c.reason)}</small></a>`).join("") : ""}
   </div>`;
 }
 
-function bindOrganiser(d) {
-  const root = $("#detail");
+function bindOrganiser(d, root = $("#detail")) {
   const cp = $("#course-pick", root);
   if (cp) {
     cp.value = currentCourseValue(d);
-    cp.onchange = () => teach(d, "course", cp.value, cp.options[cp.selectedIndex].text);
+    cp.onchange = () => teach(d, "course", cp.value, cp.options[cp.selectedIndex].text, root);
   }
   const pick = $("#cat-pick", root);
-  if (pick) pick.onchange = () => teach(d, "category", pick.value, pick.options[pick.selectedIndex].text);
+  if (pick) pick.onchange = () => teach(d, "category", pick.value, pick.options[pick.selectedIndex].text, root);
   const add = $("#topic-add", root);
   if (add) add.onkeydown = (e) => {
     if (e.key !== "Enter" || !add.value.trim()) return;
     const name = add.value.trim();
     const course = findCourse(name);      // a course's name means "put it in that course", not a new topic
-    if (course) { teach(d, "course", `${course.id}|`, `${course.label} — whole course`); return; }
+    if (course) { teach(d, "course", `${course.id}|`, `${course.label} — whole course`, root); return; }
     const t = topicList().find((x) => x.name.toLowerCase() === name.toLowerCase());
-    teach(d, "topic", t ? t.id : name, name);
+    teach(d, "topic", t ? t.id : name, name, root);
   };
   root.querySelectorAll("[data-rm]").forEach((b) => (b.onclick = async () => {
     await api("/api/topics", { item: d.id, add: [], remove: [+b.dataset.rm] });
-    after(d.id);
+    done(d, root);
   }));
   root.querySelectorAll("[data-conflict]").forEach((b) => (b.onclick = async () => {
     await api("/api/conflict", { item: d.id, action: b.dataset.conflict });
-    after(d.id);
+    done(d, root);
   }));
 }
 
 // The bar shown after a change: remember for similar files (with a preview) and/or make a rule.
-async function teach(d, type, target, label) {
-  const box = $("#teach");
+async function teach(d, type, target, label, root = $("#detail", root)) {
+  const box = $("#teach", root);
   box.classList.remove("hidden");
   const isNew = type === "topic" && typeof target === "string";
   const noCourse = type === "course" && !target;
@@ -125,30 +124,31 @@ async function teach(d, type, target, label) {
     <div id="t-prev" class="prev hidden">${prev.map((p) => `<label class="small"><input type="checkbox" checked data-pid="${p.id}"> ${esc(p.name)}</label>`).join("")}</div>
     <label class="${type === "course" ? "hidden" : ""}"><input type="checkbox" id="t-rule"> Always (make a rule)</label>
     <div id="t-ruleform" class="ruleform hidden">
-      <select id="r-field">${["description", "name", "folder", "extension", "kind"].map((f) => `<option${proposal && proposal.field === f ? " selected" : ""}>${f}</option>`).join("")}</select>
+      <select id="r-field">${["description", "name", "folder", "extension", "kind"].map((f) => `<option value="${f}"${proposal && proposal.field === f ? " selected" : ""}>${esc(FIELD_LABEL[f])}</option>`).join("")}</select>
       <select id="r-op">${["contains", "starts_with", "equals"].map((o) => `<option value="${o}"${proposal && proposal.op === o ? " selected" : ""}>${o.replace("_", " ")}</option>`).join("")}</select>
       <input id="r-value" value="${esc(proposal ? proposal.value : "")}">
       <div class="muted small" id="r-note"></div>
     </div>
     <div class="row"><button class="btn primary" id="t-save">Save</button><button class="btn" id="t-cancel">Cancel</button></div>`;
-  const note = () => { const f = $("#r-field").value; $("#r-note").textContent = ["description", "kind"].includes(f) ? "looks at what the file contains" : "name-based: may be overridden when the content clearly says otherwise"; };
-  $("#t-remember").onchange = (e) => $("#t-prev").classList.toggle("hidden", !e.target.checked || !prev.length);
-  $("#t-rule").onchange = (e) => { $("#t-ruleform").classList.toggle("hidden", !e.target.checked); note(); };
-  $("#r-field").onchange = note;
-  $("#t-cancel").onclick = () => showDetail(d.id);
-  $("#t-save").onclick = async () => {
-    const remember = $("#t-remember").checked;
-    const rule = $("#t-rule").checked && $("#r-value").value.trim()
-      ? { field: $("#r-field").value, op: $("#r-op").value, value: $("#r-value").value.trim() } : null;
+  box.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  const note = () => { const f = $("#r-field", root).value; $("#r-note", root).textContent = ["description", "kind"].includes(f) ? "looks at what the file contains" : "name-based: may be overridden when the content clearly says otherwise"; };
+  $("#t-remember", root).onchange = (e) => $("#t-prev", root).classList.toggle("hidden", !e.target.checked || !prev.length);
+  $("#t-rule", root).onchange = (e) => { $("#t-ruleform", root).classList.toggle("hidden", !e.target.checked); note(); };
+  $("#r-field", root).onchange = note;
+  $("#t-cancel", root).onclick = () => (root.onCancel ? root.onCancel() : showDetail(d.id));
+  $("#t-save", root).onclick = async () => {
+    const remember = $("#t-remember", root).checked;
+    const rule = $("#t-rule", root).checked && $("#r-value", root).value.trim()
+      ? { field: $("#r-field", root).value, op: $("#r-op", root).value, value: $("#r-value", root).value.trim() } : null;
     if (type === "course") {
       const [subject, unit] = String(target).split("|");
-      const keepOut = remember ? [...document.querySelectorAll("#t-prev input:not(:checked)")].map((x) => +x.dataset.pid) : [];
+      const keepOut = remember ? [...root.querySelectorAll("#t-prev input:not(:checked)")].map((x) => +x.dataset.pid) : [];
       for (const id of keepOut) await api("/api/course", { item: id, subject: null, unit: null });   // unticked: stay out
       await api("/api/course", { item: d.id, subject: subject ? +subject : null, unit: unit ? +unit : null, remember });
-      return after(d.id);
+      return done(d, root);
     }
     let topicId = target;
-    const unticked = remember ? [...document.querySelectorAll("#t-prev input:not(:checked)")].map((x) => +x.dataset.pid) : [];
+    const unticked = remember ? [...root.querySelectorAll("#t-prev input:not(:checked)")].map((x) => +x.dataset.pid) : [];
     if (type === "category") await api("/api/category", { item: d.id, kind_id: target, remember, rule, exclude: unticked });
     else {
       const out = await api("/api/topics", { item: d.id, add: [target], remove: [], remember });
@@ -156,11 +156,13 @@ async function teach(d, type, target, label) {
       if (rule && topicId) await api("/api/rules", { action: "create", rule: { ...rule, target_type: "topic", target: topicId } });
     }
     if (type === "topic") for (const id of unticked) await api("/api/topics", { item: id, add: [], remove: [topicId] });
-    after(d.id);
+    done(d, root);
   };
 }
 
 async function after(id) { await loadTree(); showDetail(id); }
+// after a change: the Wrong place dialog closes itself; the details panel refreshes
+function done(d, root) { return root.onDone ? root.onDone() : after(d.id); }
 
 // ---------------------------------------------------------------- smart views and Needs review
 async function showSmart(n) {
@@ -195,24 +197,18 @@ async function showSmart(n) {
 async function showManage() {
   switchTab("results");
   shownGroupKey = null;
-  const [rules, hs] = [(await api("/api/rules")).rules, await getHeadings(true)];
+  const hs = await getHeadings(true);
   const groups = {};
   hs.forEach((h) => (groups[h.group] = groups[h.group] || { name: h.group_name, list: [] }).list.push(h));
-  $("#results").innerHTML = `<div class="heading"><h2>Rules</h2><span class="muted small">made with "Always" in a file's details</span></div>
-    ${rules.length ? `<table class="rules"><tr><th>When</th><th>Put in</th><th>Files</th><th></th></tr>${rules.map((r) => `<tr class="${r.enabled ? "" : "off"}">
-      <td>${esc(r.text)}${r.basis === "name" ? ' <span class="muted small">(content can override)</span>' : ""}</td>
-      <td>${esc(r.target_type === "topic" ? "topic " : "")}${esc(r.target_name || r.target)}</td><td>${r.count}</td>
-      <td><button class="btn" data-tog="${r.id}">${r.enabled ? "Turn off" : "Turn on"}</button><button class="btn" data-del="${r.id}">Delete</button></td></tr>`).join("")}</table>`
-      : `<div class="empty">No rules yet.</div>`}
+  $("#results").innerHTML = `<div id="rules-host"></div>
     <div class="heading"><h2>Headings</h2><span class="muted small">rename, hide, or add your own</span></div>
     ${Object.entries(groups).map(([g, x]) => `<div class="hgroup ${gclass(g)}"><h4><i></i>${esc(x.name)}</h4>${x.list.map((h) => `<div class="hrow${h.hidden ? " off" : ""}">
       <span title="${esc(h.description)}">${esc(h.name)}</span>
       <button class="btn" data-hren="${esc(h.id)}">Rename</button><button class="btn" data-hhide="${esc(h.id)}" data-hidden="${h.hidden ? 1 : ""}">${h.hidden ? "Show" : "Hide"}</button></div>`).join("")}
       <button class="btn" data-hadd="${esc(g)}">+ Add heading</button></div>`).join("")}`;
   const R = $("#results");
+  renderRules($("#rules-host"));
   const redo = async () => { headingList = null; await loadTree(); showManage(); };
-  R.querySelectorAll("[data-tog]").forEach((b) => (b.onclick = async () => { await api("/api/rules", { action: "toggle", id: +b.dataset.tog }); redo(); }));
-  R.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => { if (confirm("Delete this rule?")) { await api("/api/rules", { action: "delete", id: +b.dataset.del }); redo(); } }));
   R.querySelectorAll("[data-hren]").forEach((b) => (b.onclick = async () => { const name = prompt("New name"); if (name) { await api("/api/headings", { action: "rename", id: b.dataset.hren, name }); redo(); } }));
   R.querySelectorAll("[data-hhide]").forEach((b) => (b.onclick = async () => { await api("/api/headings", { action: b.dataset.hidden ? "show" : "hide", id: b.dataset.hhide }); redo(); }));
   R.querySelectorAll("[data-hadd]").forEach((b) => (b.onclick = async () => {
