@@ -46,6 +46,10 @@ async function refreshStatus() {
   try {
     const s = await api("/api/status");
     fileToken = s.file_token || fileToken;
+    if (s.ui_version) {                       // the interface was updated: load the new version by itself
+      if (window.uiVersion && window.uiVersion !== s.ui_version && !viewing) return location.reload();
+      window.uiVersion = s.ui_version;
+    }
     const dot = $("#ai-dot"), lab = $("#ai-label");
     dot.className = "dot " + (s.llm.chat && s.llm.embed ? "ok" : s.llm.online ? "part" : "off");
     lab.textContent = s.describing ? "Describing images…" : s.ocr_running ? "Reading scans…" : s.busy ? "Indexing…" : s.llm.online ? (s.llm.chat && s.llm.embed ? "Local AI ready" : "Local AI: model missing") : "Local AI offline";
@@ -138,7 +142,9 @@ function treeNode(n, f, depth) {
   if (!wrap.classList.contains("closed")) fill();
   row.onclick = () => {
     fill();
-    wrap.classList.toggle("closed");
+    const showing = shownGroupKey === n.key && $("#results").classList.contains("on");
+    if (showing || n.kind === "section") wrap.classList.toggle("closed");   // already showing: fold / unfold
+    else wrap.classList.remove("closed");                                    // switching to it: show and keep open
     row.querySelector(".caret").textContent = wrap.classList.contains("closed") ? "▸" : "▾";
     selectGroup(row, n, true);
   };

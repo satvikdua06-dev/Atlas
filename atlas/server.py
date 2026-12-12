@@ -36,6 +36,11 @@ VIEWABLE = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg"
             ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp"}   # never .svg/.html: they can run scripts
 
 
+def ui_version():
+    """Changes whenever a file of the interface changes, so an open window can reload itself."""
+    return str(int(sum((WEB / f).stat().st_mtime for f, _ in STATIC.values() if (WEB / f).exists())))
+
+
 def make_server(cfg, log, initial_scan=False):
     """Build the HTTP server (not started). initial_scan: pick up changes made since the last run right away."""
     eng = Engine(cfg)
@@ -250,7 +255,8 @@ def make_server(cfg, log, initial_scan=False):
                 if u.path == "/api/status":
                     return self._send(200, {**eng.stats(), "busy": state["busy"], "log": state["log"][-40:],
                                             "last": state["last"], "ocr_running": state["ocr"],
-                                            "describing": state["describing"], "file_token": file_token})
+                                            "describing": state["describing"], "file_token": file_token,
+                                            "ui_version": ui_version()})
                 if u.path == "/api/search":
                     return self._send(200, eng.search(qs.get("q", ""), limit=int(qs.get("limit", 40))))
                 if u.path == "/api/tree":

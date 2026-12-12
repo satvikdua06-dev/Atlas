@@ -375,3 +375,17 @@ def test_unordered_files_come_after_ordered_ones(api):
 def test_smart_views_have_no_order(api):
     call, ids, con = api
     assert "okey" not in _find_key(call("/api/tree"), "s-recent")
+
+
+def test_status_reports_ui_version_that_changes_with_web_files(api, tmp_path):
+    call, ids, con = api
+    from atlas import server
+    v1 = call("/api/status")["ui_version"]
+    js = server.WEB / "app.js"
+    old = js.stat().st_mtime
+    import os
+    os.utime(js, (old + 5, old + 5))
+    try:
+        assert call("/api/status")["ui_version"] != v1
+    finally:
+        os.utime(js, (old, old))
