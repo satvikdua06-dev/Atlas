@@ -278,6 +278,8 @@ def rules(eng, body=None):
         act, r = body.get("action"), body.get("rule") or {}
         if act == "create":
             return {"id": save_rule(eng, r)}
+        if act == "parse":
+            return parse_rule(eng, body.get("text") or "")
         if act == "preview":
             hits = learning.rule_members(con, r)
             return {"count": len(hits), "sample": [h["name"] for h in hits[:20]],
@@ -408,3 +410,60 @@ def graph_organised(eng):
         if a in present and b in present:
             links_out.append({"s": a, "t": b, "kind": r["kind"], "reason": r["reason"] or r["kind"]})
     return {"nodes": nodes, "links": links_out, "bridges": []}
+
+
+PARSE_ERROR = "Couldn't work that out. Pick the parts below."
+
+
+def _rule_targets(con):
+    """{'category'|'topic'|'course': {lower-case name: target}} for everything a rule can point at."""
+    out = {"category": {}, "topic": {}, "course": {}}
+    for h in headings.load(con):
+        if not h.get("hidden"):
+            out["category"][h["name"].lower()] = h["id"]
+    for t in con.execute("SELECT id, name FROM nodes WHERE kind='topic'"):
+        out["topic"][t["name"].lower()] = t["id"]
+    subj = {s["id"]: s for s in con.execute("SELECT id, name, code FROM nodes WHERE kind='subject'")}
+    for s in subj.values():
+        key = courses.subject_key(s)
+        for n in filter(None, (s["name"], s["code"])):
+            out["course"][n.lower()] = f"{key}|"
+    for u in con.execute("SELECT parent, num FROM nodes WHERE kind='unit'"):
+        s = subj.get(u["parent"])
+        if s and u["num"] is not None:
+            for n in filter(None, (s["name"], s["code"])):
+                out["course"][f"{n} › unit {u['num']}".lower()] = f"{courses.subject_key(s)}|{u['num']}"
+    return out
+
+
+def parse_rule(eng, text):
+    """A sentence like 'payment screenshots go in Payment proofs' -> a rule for the form. Never saved here."""
+    targets = _rule_targets(eng.con)
+    names = {t: sorted(v) for t, v in targets.items()}
+    schema = {"type": "object", "additionalProperties": False,
+              "required": ["field", "op", "value", "target_type", "target_name"],
+              "properties": {"field": {"type": "string", "enum": list(learning.FIELD_LABEL)},
+                             "op": {"type": "string", "enum": list(learning.OPS)},
+                             "value": {"type": "string"},
+                             "target_type": {"type": "string", "enum": ["category", "topic", "course"]},
+                             "target_name": {"type": "string"}}}
+    labels = "; ".join(f"{k} = {v}" for k, v in learning.FIELD_LABEL.items())
+    system = ("You turn a person's sentence about sorting files into one rule. Fields: " + labels + ". "
+              "Use 'description' when the sentence is about what a file shows or says, 'name' for words in the file "
+              "name, 'extension' for file types like pdf. 'value' is one short word or phrase to look for. "
+              "target_name must be copied exactly from one of these lists.\n"
+              f"Categories: {', '.join(h['name'] for h in headings.load(eng.con) if not h.get('hidden'))}\n"
+              f"Topics: {', '.join(names['topic']) or '(none)'}\n"
+              f"Courses and units: {', '.join(names['course']) or '(none)'}")
+    try:
+        got = eng.llm.chat_json([{"role": "system", "content": system}, {"role": "user", "content": text}],
+                                schema, max_tokens=200)
+    except Exception:
+        got = None
+    if not isinstance(got, dict):
+        return {"error": PARSE_ERROR}
+    t, value = got.get("target_type"), (got.get("value") or "").strip()
+    target = targets.get(t, {}).get((got.get("target_name") or "").strip().lower())
+    if not value or target is None or got.get("field") not in learning.FIELD_LABEL or got.get("op") not in learning.OPS:
+        return {"error": PARSE_ERROR}
+    return {"rule": {"field": got["field"], "op": got["op"], "value": value, "target_type": t, "target": target}}
