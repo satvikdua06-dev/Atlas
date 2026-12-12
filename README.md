@@ -112,6 +112,12 @@ python audit.py            # list suspicious placements
   Rules can put files in a category, a topic, or a course or unit.
 - **Settings** sets the folder to organise, the large-file limit, how often to check for new files, private words
   (a file whose name contains one is never read) and the AI models. It saves to `config.local.json`.
+- **Make it a real folder.** On any topic, course, unit or category, *Make this a real folder* moves its files on
+  disk into a matching folder inside the organised folder (for example `Downloads\Courses\PTS\Unit 4 - …`). A
+  preview shows every file first. Files that are in several places ask where they should live. Files already in
+  another real folder can be **linked** (the same file shown in both folders, no extra space) or copied. Private
+  files and unfinished downloads never move. Every batch can be undone from the result or from *Settings → Changes
+  on disk*. Nothing moves unless you click *Move files*.
 - **Welcome guide.** The first time Atlas opens with an empty index, a three-step guide asks which folder to
   organise.
 
