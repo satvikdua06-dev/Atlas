@@ -59,7 +59,16 @@ def make_server(cfg, log, initial_scan=False):
         del state["log"][:-300]
 
     from .models import ensure_loaded
-    threading.Thread(target=ensure_loaded, args=(cfg, plog), daemon=True).start()
+
+    def waiting_for_guide():
+        """A brand-new install reads nothing until the welcome guide has asked which folder to organise."""
+        return not cfg.get("setup_done") and eng.con.execute("SELECT 1 FROM items LIMIT 1").fetchone() is None
+
+    def boot():
+        ensure_loaded(cfg, plog)                # the first read waits for the AI engine to be up
+        if initial_scan and not waiting_for_guide():
+            run_job()
+    threading.Thread(target=boot, daemon=True).start()
 
     vision_lock = threading.Lock()
 
@@ -166,6 +175,8 @@ def make_server(cfg, log, initial_scan=False):
             every = cfg.get("watch_seconds") or 0          # read each time: Settings can change it
             full = (cfg.get("watch_minutes") or 0) * 60
             time.sleep(every or 30)
+            if waiting_for_guide():
+                continue
             if every and w.poll():
                 if run_job():
                     plog("New or changed files in the folder - updating the index")
@@ -478,6 +489,4 @@ def make_server(cfg, log, initial_scan=False):
                 self._send(500, {"error": f"{type(e).__name__}: {e}"})
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    if initial_scan:
-        threading.Timer(3.0, run_job).start()
     return server, f"http://127.0.0.1:{port}/"

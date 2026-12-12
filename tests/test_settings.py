@@ -67,3 +67,21 @@ def test_api_settings_get_reports_index_empty(base, monkeypatch, add_item):
         assert call("/api/settings", {"changes": {"watch_seconds": 20}})["values"]["watch_seconds"] == 20
     finally:
         server.shutdown()
+
+
+def test_new_install_waits_for_the_welcome_guide(base, monkeypatch):
+    import time
+    monkeypatch.setattr(models, "ensure_loaded", lambda cfg, log: None)
+    cfg = config.load()
+    cfg.update(db_path=str(base / "n.db"), port=free_port(), watch_minutes=0, watch_seconds=3,
+               root=str(base / "Downloads"), setup_done=False)
+    (base / "Downloads" / "a.txt").write_text("hello", encoding="utf-8")
+    from atlas.server import make_server
+    server, url = make_server(cfg, lambda m: None, initial_scan=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        time.sleep(4.5)
+        con = db.connect(cfg["db_path"])
+        assert con.execute("SELECT COUNT(*) FROM items").fetchone()[0] == 0     # nothing read before the guide
+    finally:
+        server.shutdown()

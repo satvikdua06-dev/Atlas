@@ -229,7 +229,7 @@ def test_new_download_is_indexed_automatically(tmp_path, monkeypatch):
     root = tmp_path / "dl"
     root.mkdir()
     cfg = config.load()
-    cfg.update(db_path=str(tmp_path / "w.db"), port=free_port(), root=str(root), watch_seconds=0.2, watch_minutes=0)
+    cfg.update(db_path=str(tmp_path / "w.db"), port=free_port(), root=str(root), watch_seconds=0.2, watch_minutes=0, setup_done=True)
     db.connect(cfg["db_path"]).close()
     calls = []
     monkeypatch.setattr(indexer, "index", lambda cfg, con, log: calls.append(1) or 0)
@@ -258,7 +258,7 @@ def test_new_download_indexed_while_scans_are_being_read(tmp_path, monkeypatch):
     root = tmp_path / "dl"
     root.mkdir()
     cfg = config.load()
-    cfg.update(db_path=str(tmp_path / "v.db"), port=free_port(), root=str(root), watch_seconds=0.2, watch_minutes=0)
+    cfg.update(db_path=str(tmp_path / "v.db"), port=free_port(), root=str(root), watch_seconds=0.2, watch_minutes=0, setup_done=True)
     db.connect(cfg["db_path"]).close()
     calls, release = [], threading.Event()
     monkeypatch.setattr(indexer, "index", lambda cfg, con, log: calls.append(_t.time()) or 0)
