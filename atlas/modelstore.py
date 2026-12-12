@@ -47,6 +47,19 @@ SETS = {
 DISCRETE = re.compile(r"(?i)nvidia|geforce|rtx|radeon|amd|\barc\b")
 
 
+def _ssl_context():
+    """Checks the download server's certificate against Windows' list and the bundled certifi list. A fresh Windows
+    only fetches some root certificates when its own programs ask, so Windows' list alone can be missing them."""
+    import ssl
+    ctx = ssl.create_default_context()
+    try:
+        import certifi
+        ctx.load_verify_locations(cafile=certifi.where())
+    except (ImportError, OSError):
+        pass
+    return ctx
+
+
 class DownloadError(RuntimeError):
     pass
 
@@ -114,7 +127,7 @@ def fetch(s, models_dir, progress, cancelled, chunk=1 << 20):
     if have < s["size"]:
         req = urllib.request.Request(s["url"], headers={"Range": f"bytes={have}-", "User-Agent": "FileAtlas"})
         try:
-            r = urllib.request.urlopen(req, timeout=60)
+            r = urllib.request.urlopen(req, timeout=60, context=_ssl_context() if s["url"].startswith("https") else None)
         except OSError as e:
             raise DownloadError(f"Couldn't reach the download server ({e}).") from e
         with r, open(part, "ab" if r.status == 206 else "wb") as out:

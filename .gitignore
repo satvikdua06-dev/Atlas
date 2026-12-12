@@ -34,3 +34,6 @@ Thumbs.db
 # App builds
 build/
 dist/
+
+# Windows Sandbox test run
+sandbox-test/

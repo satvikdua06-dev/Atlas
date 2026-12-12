@@ -71,3 +71,20 @@ def test_set_status_and_recommendation(tmp_path):
 def test_parse_devices():
     out = "Available devices:\n  Vulkan0: NVIDIA GeForce RTX 4070 Laptop GPU (7948 MiB, 5551 MiB free)\n  Vulkan1: Intel(R) X (16237 MiB, 1 MiB free)\n"
     assert ms.parse_devices(out) == [("NVIDIA GeForce RTX 4070 Laptop GPU", 7948), ("Intel(R) X", 16237)]
+
+
+def test_downloads_check_certificates_with_bundled_list(tmp_path, monkeypatch):
+    """A fresh Windows may not have the root certificate yet; Atlas brings its own list (certifi)."""
+    import ssl
+    seen = {}
+
+    def fake_urlopen(req, timeout=None, context=None):
+        seen["ctx"] = context
+        raise OSError("stop here")
+    monkeypatch.setattr(ms.urllib.request, "urlopen", fake_urlopen)
+    s = spec("https://huggingface.co/x/f.gguf")
+    with pytest.raises(ms.DownloadError):
+        ms.fetch(s, str(tmp_path), lambda d, t: None, lambda: False)
+    ctx = seen["ctx"]
+    assert isinstance(ctx, ssl.SSLContext) and ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname
+    assert ctx.cert_store_stats()["x509_ca"] > 100
