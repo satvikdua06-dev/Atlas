@@ -118,6 +118,12 @@ python audit.py            # list suspicious placements
   another real folder can be **linked** (the same file shown in both folders, no extra space) or copied. Private
   files and unfinished downloads never move. Every batch can be undone from the result or from *Settings → Changes
   on disk*. Nothing moves unless you click *Move files*.
+- **Tell Atlas** (the microphone button, or **Ctrl+Space**). Say or type what you want: "find the ONGC logo",
+  "what do I need to study for DSP unit 2?", "put payment screenshots in Payment proofs", "move Coping.pdf to PTS
+  unit 4", "make ONGC a real folder", "files named IMG should always be photos". Searches and questions run at once.
+  Anything that changes where files go is shown first and needs a click. Speech is turned into text on this
+  computer by [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (`tools/whisper/whisper-server.exe` with
+  `models/ggml-base.bin`). Audio is never saved or sent anywhere. Without those files, typing still works.
 - **Welcome guide.** The first time Atlas opens with an empty index, a three-step guide asks which folder to
   organise.
 
