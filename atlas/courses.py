@@ -89,6 +89,7 @@ def apply_course_pins(con):
                 continue                      # that course no longer exists: leave the file where rules put it
         con.execute("UPDATE items SET node_id=?, place_conf=?, place_reason=? WHERE id=?",
                     (node, "high" if node else None, why, p["item_id"]))
+    apply_course_rules(con, pinned)
     targets = learning.example_targets(con, "course")
     if targets:
         floors = learning.neighbour_floor(con)
@@ -105,6 +106,24 @@ def apply_course_pins(con):
                     con.execute("UPDATE items SET node_id=?, place_conf='medium', place_reason=? WHERE id=?",
                                 (node, f"similar to '{got[2]}', which you put here", r["id"]))
     con.commit()
+
+
+def apply_course_rules(con, pinned):
+    """The owner's 'always' rules that put files in a course or unit. A file the owner placed by hand is left alone."""
+    rules = [dict(r) for r in con.execute("SELECT * FROM rules WHERE enabled=1 AND target_type='course' ORDER BY id")]
+    if not rules:
+        return
+    for it in con.execute("SELECT * FROM items WHERE dup_of IS NULL AND is_anchor=0").fetchall():
+        if it["id"] in pinned:
+            continue
+        it = dict(it)
+        for r in rules:
+            if learning.match_rule(r, it):
+                node = resolve(con, r["target"])
+                if node:
+                    con.execute("UPDATE items SET node_id=?, place_conf='high', place_reason=? WHERE id=?",
+                                (node, f"your rule: {learning.describe_rule(r)}", it["id"]))
+                break
 
 
 def pin_of(con, item_id):

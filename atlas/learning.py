@@ -49,9 +49,23 @@ def match_rule(rule, item, labels=()):
     return want in have
 
 
+FIELD_LABEL = {"name": "file name", "description": "what it's about", "kind": "what Atlas thinks it is",
+               "extension": "file type", "folder": "folder"}
+OPS = ("contains", "starts_with", "equals")
+
+
 def describe_rule(rule):
-    ops = {"contains": "contains", "starts_with": "starts with", "equals": "is"}
-    return f"{rule['field']} {ops.get(rule['op'], rule['op'])} '{rule['value']}'"
+    """A rule as a plain sentence fragment: 'file name starts with "IMG"'."""
+    field, op = rule["field"], rule["op"]
+    verb = {"contains": "mentions" if field == "description" else "contains",
+            "starts_with": "starts with", "equals": "is"}.get(op, op)
+    return f'{FIELD_LABEL.get(field, field)} {verb} "{rule["value"]}"'
+
+
+def rule_members(con, rule):
+    """Files (not copies) the rule's condition matches right now."""
+    rows = [dict(r) for r in con.execute("SELECT * FROM items WHERE dup_of IS NULL ORDER BY name")]
+    return [r for r in rows if match_rule(rule, r)]
 
 
 def example_targets(con, target_type, extra=None, exclude=None):

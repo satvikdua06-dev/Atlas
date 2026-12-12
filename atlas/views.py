@@ -266,6 +266,7 @@ def save_rule(eng, rule, reapply=True):
 
 
 def _reapply(con):
+    courses.apply_course_pins(con)
     organise.apply_categories(con)
     topics.apply_topic_rules_and_examples(con)
     db.bump_version(con)
@@ -277,9 +278,16 @@ def rules(eng, body=None):
         act, r = body.get("action"), body.get("rule") or {}
         if act == "create":
             return {"id": save_rule(eng, r)}
+        if act == "preview":
+            hits = learning.rule_members(con, r)
+            return {"count": len(hits), "sample": [h["name"] for h in hits[:20]],
+                    "target_name": _target_name(con, r)}
         if act == "update":
-            con.execute("UPDATE rules SET field=?, op=?, value=?, target=?, enabled=? WHERE id=?",
-                        (r["field"], r["op"], r["value"], str(r["target"]), int(r.get("enabled", 1)), r["id"]))
+            old = con.execute("SELECT target_type FROM rules WHERE id=?", (r["id"],)).fetchone()
+            con.execute("UPDATE rules SET field=?, op=?, value=?, basis=?, target_type=?, target=?, enabled=? WHERE id=?",
+                        (r["field"], r["op"], r["value"], learning.rule_basis(r["field"]),
+                         r.get("target_type") or (old and old["target_type"]) or "category", str(r["target"]),
+                         int(r.get("enabled", 1)), r["id"]))
         elif act == "toggle":
             con.execute("UPDATE rules SET enabled=1-enabled WHERE id=?", (body["id"],))
         elif act == "delete":
@@ -288,17 +296,32 @@ def rules(eng, body=None):
         _reapply(con)
         return {"ok": True}
     items = [dict(r) for r in con.execute("SELECT * FROM items WHERE dup_of IS NULL")]
-    hmap = headings.by_id(con)
-    tnames = dict(con.execute("SELECT id, name FROM nodes WHERE kind='topic'").fetchall())
     out = []
     for r in con.execute("SELECT * FROM rules ORDER BY id"):
         r = dict(r)
         r["count"] = sum(1 for i in items if learning.match_rule(r, i))
         r["text"] = learning.describe_rule(r)
-        r["target_name"] = (hmap.get(r["target"], {}).get("name") if r["target_type"] == "category"
-                            else tnames.get(int(r["target"]) if str(r["target"]).isdigit() else -1, "?"))
+        r["target_name"] = _target_name(con, r)
         out.append(r)
     return {"rules": out}
+
+
+def _target_name(con, r):
+    """What a rule's target is called on screen: a heading, a topic, or 'Course › Unit 4'."""
+    t, target = r.get("target_type"), str(r.get("target", ""))
+    if t == "category":
+        return headings.by_id(con).get(target, {}).get("name", target)
+    if t == "topic":
+        row = con.execute("SELECT name FROM nodes WHERE kind='topic' AND id=?",
+                          (int(target) if target.isdigit() else -1,)).fetchone()
+        return row[0] if row else "?"
+    if t == "course":
+        key, _, num = target.partition("|")
+        for s in con.execute("SELECT id, name, code FROM nodes WHERE kind='subject'"):
+            if courses.subject_key(s) == key:
+                return f"{s['name']} › Unit {num}" if num else s["name"]
+        return "?"
+    return target
 
 
 def headings_api(eng, body=None):
