@@ -9,7 +9,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import config, db, headings
+from . import commands, config, db, headings, speech
 from .config import BASE
 from .engine import Engine
 
@@ -19,7 +19,8 @@ STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/style.css": ("style.css", "text/css; charset=utf-8"),
           "/graph.js": ("graph.js", "application/javascript; charset=utf-8"),
           "/organiser.js": ("organiser.js", "application/javascript; charset=utf-8"),
-          "/fixing.js": ("fixing.js", "application/javascript; charset=utf-8")}
+          "/fixing.js": ("fixing.js", "application/javascript; charset=utf-8"),
+          "/voice.js": ("voice.js", "application/javascript; charset=utf-8")}
 
 
 def serve(cfg, log, open_browser=True):
@@ -176,10 +177,12 @@ def make_server(cfg, log, initial_scan=False):
 
     threading.Thread(target=watcher, daemon=True).start()
 
+    whisper = speech.Whisper(cfg)
+
     def settings_payload():
         empty = eng.con.execute("SELECT COUNT(*) FROM items").fetchone()[0] == 0
         return {"values": {k: cfg.get(k) for k in config.SETTINGS}, "needs_restart_keys": ["port"],
-                "index_empty": empty}
+                "index_empty": empty, "voice": speech.available(cfg)}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -293,7 +296,26 @@ def make_server(cfg, log, initial_scan=False):
             if not self._guard(u.path):
                 return
             try:
+                if u.path == "/api/voice":           # raw WAV from the microphone, kept in memory only
+                    n = int(self.headers.get("Content-Length") or 0)
+                    if not 0 < n <= 8_000_000:
+                        return self._send(400, {"error": "Recording too long or empty."})
+                    wav = self.rfile.read(n)
+                    if not speech.available(cfg):
+                        return self._send(200, {"error": "Voice isn't set up on this computer yet."})
+                    try:
+                        return self._send(200, {"text": whisper.transcribe(wav)})
+                    except (ValueError, RuntimeError, OSError) as e:
+                        return self._send(200, {"error": f"Couldn't hear that ({e})."})
                 body = self._body()
+                if u.path == "/api/command":
+                    if body.get("do"):
+                        try:
+                            return self._send(200, commands.do(eng, body.get("action"), body.get("items") or [],
+                                                               body.get("target") or {}))
+                        except ValueError as e:
+                            return self._send(200, {"error": str(e)})
+                    return self._send(200, commands.interpret(eng, str(body.get("text", ""))))
                 if u.path == "/api/ask":
                     return self._send(200, eng.ask(str(body.get("q", ""))))
                 if u.path == "/api/ask_stream":

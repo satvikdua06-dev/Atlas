@@ -29,6 +29,9 @@ DEFAULTS = {
     "auto_ocr": True,
     "allow_remote_llm": False,
     "private_words": [],
+    "whisper_server": "tools/whisper/whisper-server.exe",   # speech to text (relative paths: inside this folder)
+    "whisper_model": "models/ggml-base.bin",
+    "voice_language": "en",
     "setup_done": False,
 }
 
@@ -109,6 +112,9 @@ def load():
         if p.exists():
             cfg.update(json.loads(p.read_text(encoding="utf-8")))
     cfg["root"] = os.path.abspath(os.path.expandvars(os.path.expanduser(cfg["root"])))
+    for k in ("whisper_server", "whisper_model"):
+        if cfg.get(k) and not os.path.isabs(cfg[k]):
+            cfg[k] = str(BASE / cfg[k])
     data = BASE / cfg["data_dir"]
     data.mkdir(parents=True, exist_ok=True)
     cfg["db_path"] = str(data / "atlas.db")

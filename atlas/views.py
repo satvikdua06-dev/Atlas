@@ -454,10 +454,13 @@ def _lookup(table, name):
     """Match a model's answer to a real name, ignoring case, spaces and punctuation ('PTS unit 4' = 'PTS › Unit 4')."""
     from .textutil import squash
     want = squash(name or "")
+    if not want:
+        return None
     for shown, target in table.items():
-        if want and squash(shown) == want:
+        if squash(shown) == want:
             return target
-    return None
+    close = {t for shown, t in table.items() if len(want) >= 5 and want in squash(shown)}
+    return close.pop() if len(close) == 1 else None      # 'Payment proofs' -> 'Cheques & payment proofs
 
 
 def parse_rule(eng, text):

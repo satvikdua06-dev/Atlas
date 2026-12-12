@@ -5,6 +5,10 @@ data/
 *.db-wal
 *.db-shm
 
+# Downloaded speech / AI engines and models (large, fetched on this computer)
+tools/
+models/
+
 # Personal overrides (folder paths, model names)
 config.local.json
 

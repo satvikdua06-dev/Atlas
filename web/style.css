@@ -311,3 +311,17 @@ table.rules .btn { margin-right: .35rem; }
 .rlist .pick { display: grid; grid-template-columns: 1fr minmax(10rem, 15rem); gap: .6rem; align-items: center; }
 .rlist .pick select { min-height: 2rem; padding: .2rem .4rem; }
 .btn[disabled] { opacity: .5; cursor: default; }
+
+/* ---------------------------------------------------------------- Tell Atlas */
+.tell { display: flex; align-items: center; gap: .45rem; background: var(--panel2); border: 1px solid var(--line2); color: var(--text);
+  border-radius: 999px; padding: .45rem .9rem; font-family: var(--f-display); font-weight: 600; white-space: nowrap; }
+.tell:hover { border-color: var(--accent); color: var(--accent); }
+.tellrow .mic { display: flex; align-items: center; gap: .35rem; }
+.mic.on { background: var(--bad); border-color: var(--bad); color: var(--accent-ink); animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 .4rem rgba(255, 138, 138, .25); } }
+@media (prefers-reduced-motion: reduce) { .mic.on { animation: none; } }
+.proposal { margin-top: .4rem; padding: .9rem 1rem; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--panel2); display: flex; flex-direction: column; gap: .5rem; }
+.proposal p { margin: 0; }
+.proposal .rlist label { display: flex; gap: .5rem; align-items: center; }
+@media (max-width: 75rem) { .tell span { display: none; } .tell { padding: .45rem .6rem; } }
+.msg:empty { display: none; }
