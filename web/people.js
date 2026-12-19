@@ -195,6 +195,9 @@ async function showPeople(tab = "people") {
       <h4>Uploads</h4>
       <label class="check"><input type="checkbox" id="nw-auto"${data.auto_accept_uploads ? " checked" : ""}> Accept uploads automatically <span class="muted small">— off: you approve each upload first</span></label>
       <label class="inline">Largest upload <input type="number" id="nw-max" min="1" max="4000" value="${data.upload_max_mb}"> MB</label>
+      <h4>Ask AI</h4>
+      <label class="inline">Questions answered at once <input type="number" id="nw-par" min="1" max="8" value="${data.parallel_answers}"></label>
+      <p class="muted small">Anyone past this waits for a free spot. More means each answer comes a little slower and uses a little more graphics memory.</p>
       <p class="muted small">Shared folder: ${esc(data.root)}</p>`;
   };
 
@@ -271,6 +274,7 @@ async function showPeople(tab = "people") {
       on.onchange = () => setting({ share_enabled: on.checked }, on.checked ? "Sharing on the network." : "Stopped sharing. Only this computer can use Atlas.");
       $("#nw-auto", body).onchange = (e) => setting({ auto_accept_uploads: e.target.checked }, e.target.checked ? "Uploads now go straight in." : "You'll approve each upload first.");
       $("#nw-max", body).onchange = (e) => setting({ upload_max_mb: +e.target.value }, "Saved.");
+      $("#nw-par", body).onchange = (e) => setting({ parallel_answers: +e.target.value }, "Saved. The AI restarts in the background, which takes under a minute.");
     }
   };
 

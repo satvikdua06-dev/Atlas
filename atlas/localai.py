@@ -64,15 +64,23 @@ def args_for(cfg, role):
     """Command line for one engine process. role: 'chat', 'embed' or 'vision'."""
     m = cfg["model_paths"]
     exe = cfg["llama_server"]
-    common = ["--host", "127.0.0.1", "--no-webui", "-ngl", "99", "-np", "1"]
-    if role == "embed":
+    n = int(cfg.get("parallel_answers", 1))
+    common = ["--host", "127.0.0.1", "--no-webui", "-ngl", "99"]
+    if role == "embed":         # with several people, a search doesn't wait behind Atlas reading new files
+        k = 2 if n > 1 else 1
         return [exe, "-m", m["embed"], "--port", str(cfg["embed_port"]), "-a", cfg["embed_model"], "--embeddings",
-                "--pooling", "mean", "-c", "2048", "-b", "2048", "-ub", "2048", *common]
+                "--pooling", "mean", "-c", str(2048 * k), "-b", "2048", "-ub", "2048", "-np", str(k), *common]
     if role == "vision":
         return [exe, "-m", m["vision"], "--mmproj", m["mmproj"], "--port", str(cfg["chat_port"]), "-a",
-                cfg["vision_model"], "-c", "4096", *common]
+                cfg["vision_model"], "-c", "4096", "-np", "1", *common]
+    ctx = int(cfg.get("chat_context", 8192))
+    if n == 1:
+        return [exe, "-m", m["chat"], "--port", str(cfg["chat_port"]), "-a", cfg["chat_model"],
+                "-c", str(ctx), "-np", "1", *common]
+    # One copy of the model works on everyone's questions together: a slot per person plus one for Atlas's own
+    # sorting, all drawing on one shared memory pool so a long question can use what a short one leaves free.
     return [exe, "-m", m["chat"], "--port", str(cfg["chat_port"]), "-a", cfg["chat_model"],
-            "-c", str(cfg.get("chat_context", 8192)), *common]
+            "-c", str(ctx + 2048 * n), "-np", str(n + 1), "--kv-unified", *common]
 
 
 def _healthy(port):

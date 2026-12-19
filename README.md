@@ -158,7 +158,8 @@ pythonw app.py --shared          (installed app: Start menu → "File Atlas (sha
     first time they sign in.
   - **Waiting for you:** changes and uploads people asked for. Nothing changes until you approve it.
   - **Network:** the address to give people (`https://<this computer>:8780`), sharing on/off, and
-    **Accept uploads automatically**.
+    **Accept uploads automatically**, and **Questions answered at once** (4 by default: one copy of the AI works
+    on up to 4 questions together; anyone past that sees "Waiting for a free spot…").
   - **Activity:** who signed in, searched, asked, viewed, downloaded, requested or uploaded what, and when.
 - **View:** search, Ask AI, voice, view and download. **Edit:** also *Wrong place?*, Tell Atlas changes and
   **Upload**, all sent to the admin for approval. Uploads wait outside the shared folder until approved.
@@ -166,7 +167,7 @@ pythonw app.py --shared          (installed app: Start menu → "File Atlas (sha
   text from other files. Settings, rules, re-indexing and real folders are admin-only.
 - On other devices the browser warns once that the connection isn't private (Atlas makes its own certificate):
   choose **Advanced → Continue**. On this computer, allow Atlas through Windows Firewall for **private networks**.
-  This computer has to stay on and awake while people use it. With several people asking at once, AI answers queue.
+  This computer has to stay on and awake while people use it.
 
 ## Configuration
 Settings can be changed in the app (above). Defaults are in `config.json`. Your own changes go in

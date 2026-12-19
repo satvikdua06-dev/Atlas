@@ -52,6 +52,11 @@ class Engine:
         self._M = None
         self._nodes = {}
         self._llm_status = None
+        self.set_parallel(cfg.get("parallel_answers", 1))
+
+    def set_parallel(self, n):
+        """How many questions the AI answers at once; anyone past that waits for a free spot."""
+        self._gate = threading.BoundedSemaphore(max(1, int(n)))
 
     # ------------------------------------------------------------ caches
     def refresh(self):
@@ -373,10 +378,14 @@ class Engine:
         found, msgs, err = self._prepare_ask(q, allowed)
         answer = None
         if msgs:
+            gate = self._gate
+            gate.acquire()
             try:
                 answer = self.llm.chat(msgs, max_tokens=400, temperature=0.2, cache=False)
             except LLMError as e:
                 err = str(e)
+            finally:
+                gate.release()
         found = self._finish(found, answer)
         return {**found, "answer": answer, **({"error": err} if err else {})}
 
@@ -388,11 +397,17 @@ class Engine:
         if err:
             yield {"type": "error", "error": err}
             return
-        try:
+        gate = self._gate                       # kept, so a settings change mid-answer frees the right one
+        if not gate.acquire(blocking=False):
+            yield {"type": "waiting"}           # every spot is taken: say so instead of looking stuck
+            gate.acquire()
+        try:                                    # released even if the person closes the page mid-answer
             for piece in self.llm.chat_stream(msgs, max_tokens=400, temperature=0.2):
                 yield {"type": "delta", "text": piece}
         except LLMError as e:
             yield {"type": "error", "error": str(e)}
+        finally:
+            gate.release()
         yield {"type": "done"}
 
     # ------------------------------------------------------------ tree / graph

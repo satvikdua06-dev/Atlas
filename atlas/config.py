@@ -21,7 +21,8 @@ def shared_dir():
     return DATA / "shared"
 
 
-SHARED_DEFAULTS = {"port": 8781, "root": "~/Documents/AtlasShared", "ai_backend": "builtin", "shared": True}
+SHARED_DEFAULTS = {"port": 8781, "root": "~/Documents/AtlasShared", "ai_backend": "builtin", "shared": True,
+                   "parallel_answers": 4}
 
 DEFAULTS = {
     "root": "~/Downloads",
@@ -57,6 +58,7 @@ DEFAULTS = {
     "lan_port": 8780,
     "auto_accept_uploads": False,        # shared profile: uploads go in at once instead of waiting for the admin
     "upload_max_mb": 500,
+    "parallel_answers": 1,               # questions the AI works on together (the shared profile uses 4)
 }
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
@@ -125,14 +127,15 @@ SETTINGS = {
     "ai_backend": lambda v: None if v in ("builtin", "lmstudio") else "must be 'builtin' or 'lmstudio'",
     "model_set": lambda v: None if v in ("standard", "best") else "must be Standard or Best quality",
     "share_enabled": _bool, "lan_port": _int_between(1024, 65535), "auto_accept_uploads": _bool,
-    "upload_max_mb": _int_between(1, 4000),
+    "upload_max_mb": _int_between(1, 4000), "parallel_answers": _int_between(1, 8),
 }
 LABELS = {"root": "Folder to organise", "max_read_mb": "Large-file limit", "watch_seconds": "Check for new files",
           "auto_ocr": "Read scans automatically", "private_words": "Private words", "llm_base_url": "AI server address",
           "chat_model": "Chat model", "embed_model": "Search model", "vision_model": "Image model",
           "setup_done": "Welcome guide", "tour_done": "Guided tour", "share_enabled": "Share on the network",
           "lan_port": "Network port", "auto_accept_uploads": "Accept uploads automatically",
-          "upload_max_mb": "Largest upload", "ai_backend": "AI engine", "model_set": "AI quality"}
+          "upload_max_mb": "Largest upload", "ai_backend": "AI engine", "model_set": "AI quality",
+          "parallel_answers": "Questions answered at once"}
 
 
 def settings_path():

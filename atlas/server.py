@@ -851,6 +851,16 @@ def make_server(cfg, log, initial_scan=False):
                         eng._llm_status = None
                     if changed & {"root", "max_read_mb", "private_words"}:
                         run_job()
+                    if "parallel_answers" in changed:
+                        eng.set_parallel(cfg["parallel_answers"])
+                        if cfg.get("ai_backend") == "builtin":     # the engine is restarted with the new number of slots
+                            def restart():
+                                from . import localai
+                                from .models import ensure_loaded
+                                localai.stop_all()
+                                eng._llm_status = None
+                                ensure_loaded(cfg, plog)
+                            threading.Thread(target=restart, daemon=True).start()
                     if shared and changed & {"share_enabled", "lan_port"}:
                         stop_lan()
                         if cfg.get("share_enabled"):
@@ -905,7 +915,7 @@ def make_server(cfg, log, initial_scan=False):
         return {"users": A(access.users), "levels": A(access.levels), "folders": access.list_folders(cfg["root"]),
                 "requests": A(access.requests), "uploads": A(access.uploads), "share": lan_status(),
                 "auto_accept_uploads": bool(cfg.get("auto_accept_uploads")), "root": cfg["root"],
-                "upload_max_mb": cfg.get("upload_max_mb")}
+                "upload_max_mb": cfg.get("upload_max_mb"), "parallel_answers": cfg.get("parallel_answers", 1)}
 
     def admin_action(admin, b):
         if not shared:

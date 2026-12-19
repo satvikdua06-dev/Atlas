@@ -333,9 +333,9 @@ async function askStream(q) {
   const t0 = performance.now();
   const r = await fetch("/api/ask_stream", { method: "POST", headers: { "X-Atlas": "1", "Content-Type": "application/json" }, body: JSON.stringify({ q }) });
   const reader = r.body.getReader(), dec = new TextDecoder();
-  let buf = "", answer = "", data = null, error = "";
+  let buf = "", answer = "", data = null, error = "", waiting = false;
   const paint = (final) => {
-    const body = error ? esc(error) : answer ? esc(answer).replace(/\[(\d+)\]/g, (m, n) => `<a class="ref" data-ref="${n}">[${n}]</a>`) + (final ? "" : '<span class="cursor">▍</span>') : '<span class="muted">Thinking…</span>';
+    const body = error ? esc(error) : answer ? esc(answer).replace(/\[(\d+)\]/g, (m, n) => `<a class="ref" data-ref="${n}">[${n}]</a>`) + (final ? "" : '<span class="cursor">▍</span>') : (waiting ? '<span class="muted">Waiting for a free spot… others are asking too.</span>' : '<span class="muted">Thinking…</span>');
     const who = error ? "Local AI unavailable" : `Local AI · answered only from your files${final ? ` · ${((performance.now() - t0) / 1000).toFixed(1)}s` : ""}`;
     const box = $("#results .answer");
     if (box) { box.innerHTML = `<div class="who">${who}</div>${body}`; bindRefs(data); }
@@ -350,6 +350,7 @@ async function askStream(q) {
       if (!line.trim()) continue;
       const ev = JSON.parse(line);
       if (ev.type === "results") { data = ev; renderResults(ev, `<div class="answer"></div>`); paint(false); }
+      else if (ev.type === "waiting") { waiting = true; paint(false); }
       else if (ev.type === "delta") { answer += ev.text; paint(false); }
       else if (ev.type === "error") { error = ev.error; paint(true); }
     }
