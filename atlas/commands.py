@@ -25,16 +25,19 @@ def _unknown(text, why="I couldn't tell what to do."):
     return {"action": "unknown", "query": text, "confirm": False, "summary": f"{why} Search for “{text}” instead?"}
 
 
-def _files(eng, words, limit=12):
+def _files(eng, words, limit=12, allowed=None):
     """Files the person means: an exact file name first, otherwise the best search matches."""
     words = (words or "").strip()
     if not words:
         return []
     want = squash(words)
     for r in eng.con.execute("SELECT id, name FROM items WHERE dup_of IS NULL"):
+        if allowed is not None and r["id"] not in allowed:
+            continue
         if want in (squash(r["name"]), squash(os.path.splitext(r["name"])[0])):
             return [{"id": r["id"], "name": r["name"]}]
-    hits = eng.search(words, limit=limit).get("results", [])
+    hits = (eng.search(words, limit=limit) if allowed is None else
+            eng.search(words, limit=limit, allowed=allowed)).get("results", [])
     return [{"id": h["id"], "name": h["name"]} for h in hits[:limit]]
 
 
@@ -47,11 +50,11 @@ def _container(con, kind, target):
     return f"topic:{(code and code[0]) or target}"
 
 
-def interpret(eng, text):
+def interpret(eng, text, allowed=None):
     text = (text or "").strip()
     if not text:
         return _unknown(text, "I didn't catch anything.")
-    targets = views._rule_targets(eng.con)
+    targets = views._rule_targets(eng.con, allowed)
     lists = "\n".join(f"{k.title()}: {', '.join(sorted(v)) or '(none)'}" for k, v in targets.items())
     schema = {"type": "object", "additionalProperties": False, "required": ["action", "files", "target_name"],
               "properties": {"action": {"type": "string", "enum": list(ACTIONS)},
@@ -84,7 +87,7 @@ def interpret(eng, text):
     if act == "open_settings":
         return {"action": act, "confirm": False, "summary": ""}
     if act == "open":
-        files = _files(eng, got.get("files") or text, limit=1)
+        files = _files(eng, got.get("files") or text, limit=1, allowed=allowed)
         return {"action": "open", "files": files, "confirm": False, "summary": ""} if files else _unknown(text, "I couldn't find that file.")
     if act == "undo_last_move":
         b = eng.con.execute("SELECT id, label FROM disk_batches WHERE undone=0 ORDER BY id DESC LIMIT 1").fetchone()
@@ -119,7 +122,7 @@ def interpret(eng, text):
     if act == "make_real":
         return {"action": act, "target": target, "container": _container(eng.con, tkind, tid), "confirm": True,
                 "summary": f"Make “{shown}” a real folder (you'll see every file before anything moves)."}
-    files = _files(eng, got.get("files"))
+    files = _files(eng, got.get("files"), allowed=allowed)
     if not files:
         return _unknown(text, "I couldn't find the files you meant.")
     n = len(files)

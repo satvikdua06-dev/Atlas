@@ -23,6 +23,25 @@ FILE_SECTIONS = [("document", "Documents (unsorted)"), ("code", "Code files"), (
                  ("installer", "Installers"), ("other", "Other files")]
 
 
+def prune_graph(g):
+    """Keep only the network's places that still lead to a file (for a person who sees part of the files)."""
+    nodes = g["nodes"]
+    keep = {n["id"] for n in nodes if n["kind"] == "file"}
+    parent = {n["id"]: n["parent"] for n in nodes}
+    for f in list(keep):
+        p = parent.get(f)
+        while p and p not in keep:
+            keep.add(p)
+            p = parent.get(p)
+    for lk in g["links"]:                      # a place linked to a visible file stays too (organised view)
+        if lk["s"] in keep and lk["s"].startswith("i"):
+            keep.add(lk["t"])
+    nodes = [n for n in nodes if n["id"] in keep]
+    links = [lk for lk in g["links"] if lk["s"] in keep and lk["t"] in keep]
+    bridges = [b for b in g.get("bridges", []) if b["s"] in keep and b["t"] in keep]
+    return {**g, "nodes": nodes, "links": links, "bridges": bridges}
+
+
 class Engine:
     def __init__(self, cfg):
         self.cfg = cfg
@@ -120,14 +139,31 @@ class Engine:
         s = text[start:start + width].replace("\n", " ").strip()
         return ("…" if start else "") + s + ("…" if start + width < len(text) else "")
 
-    def search(self, q, limit=30, want_context=False):
+    def visible_subjects(self, allowed):
+        """Courses that have at least one file this person may see (None = every course)."""
+        if allowed is None:
+            return None
+        out = set()
+        for r in self.con.execute("SELECT id, node_id FROM items WHERE node_id IS NOT NULL"):
+            if r["id"] in allowed:
+                out.add(self.subject_of(r["node_id"]))
+        return out
+
+    def search(self, q, limit=30, want_context=False, allowed=None):
+        """allowed: item ids this person may see (None = everything). Nothing outside it is scored or returned."""
         with self.lock:
             self.refresh()
             q = (q or "").strip()
             if not q:
                 return {"results": [], "semantic": False}
             con = self.con
+            ok = (lambda i: True) if allowed is None else (lambda i: i in allowed)
             subs, units, sections, sec_titles = self.parse_query(q)
+            if allowed is not None:
+                vis_subj = self.visible_subjects(allowed)
+                subs = [s for s in subs if s in vis_subj]
+                if not subs:
+                    sec_titles = []
             qx = q + (" " + " ".join(sec_titles) if sec_titles else "")   # "4.2" -> "Communication Protocols (MQTT, CoAP)"
             toks = [t for t in re.findall(r"\w+", qx.lower()) if t not in STOP] or re.findall(r"\w+", q.lower())
             scores = defaultdict(float)
@@ -137,7 +173,9 @@ class Engine:
                 per = Counter()
                 rows = con.execute("""SELECT c.id, c.item_id, c.text, c.page FROM chunks_fts f
                                       JOIN chunks c ON c.id = f.rowid WHERE chunks_fts MATCH ?
-                                      ORDER BY bm25(chunks_fts) LIMIT 200""", (fq,)).fetchall()
+                                      ORDER BY bm25(chunks_fts) LIMIT ?""",
+                                   (fq, 200 if allowed is None else 2000)).fetchall()
+                rows = [r for r in rows if ok(r["item_id"])][:200]
                 for rank, r in enumerate(rows):
                     if per[r["item_id"]] >= 3:
                         continue
@@ -145,7 +183,8 @@ class Engine:
                     scores[r["item_id"]] += (1.0 if per[r["item_id"]] == 1 else 0.4) / (60 + rank)
                     best.setdefault(r["item_id"], (r["text"], r["page"]))
                 rows = con.execute("""SELECT rowid FROM items_fts WHERE items_fts MATCH ?
-                                      ORDER BY bm25(items_fts) LIMIT 80""", (fq,)).fetchall()
+                                      ORDER BY bm25(items_fts) LIMIT ?""", (fq, 80 if allowed is None else 1000)).fetchall()
+                rows = [r for r in rows if ok(r[0])][:80]
                 for rank, r in enumerate(rows):
                     scores[r[0]] += 1.6 / (60 + rank)
             semantic = False
@@ -154,11 +193,16 @@ class Engine:
                     qv = np.asarray(self.llm.embed([qx], query=True)[0], dtype=np.float32)
                     qv /= np.linalg.norm(qv) or 1
                     sims = self._M @ qv
+                    if allowed is not None:                    # pieces of files this person can't see never rank
+                        sims = np.where(np.isin(self._citems, np.fromiter(allowed, dtype=np.int64, count=len(allowed))),
+                                        sims, -np.inf)
                     top = np.argpartition(-sims, min(300, len(sims) - 1))[:300]
                     top = top[np.argsort(-sims[top])]
                     per = Counter()
                     for rank, i in enumerate(top):
                         item = int(self._citems[i])
+                        if not np.isfinite(sims[i]):
+                            break
                         if per[item] >= 3:
                             continue
                         per[item] += 1
@@ -178,6 +222,8 @@ class Engine:
                 all_nodes = set(subs) | {r["id"] for r in unit_rows}
                 ph2 = ",".join("?" * len(all_nodes))
                 for r in con.execute(f"SELECT id, node_id FROM items WHERE node_id IN ({ph2})", list(all_nodes)):
+                    if not ok(r["id"]):
+                        continue
                     boost = 0.03
                     if units:
                         boost = 0.05 if r["node_id"] in wanted_units else (0.01 if r["node_id"] in subs else 0.0)
@@ -198,6 +244,8 @@ class Engine:
                 if not r:
                     continue
                 prim = r["dup_of"] or item
+                if not ok(prim):
+                    prim = item                   # the original is out of reach: show this copy itself
                 if subs:
                     so = self.subject_of(r["node_id"])
                     if so and so not in subs:
@@ -234,7 +282,8 @@ class Engine:
                     ranked = inside
             ranked = ranked[:limit]
             top = ranked[0][1] if ranked else 1
-            copies = Counter(r[0] for r in con.execute("SELECT dup_of FROM items WHERE dup_of IS NOT NULL"))
+            copies = Counter(r[0] for r in con.execute("SELECT dup_of, id FROM items WHERE dup_of IS NOT NULL")
+                             if ok(r[1]))
 
             def to_res(item, s):
                 r = info[item]
@@ -259,9 +308,10 @@ class Engine:
                     "matched_subjects": [self.place_label(s) for s in subs], "units": units,
                     "sections": [f"{a}.{b}" for a, b in sections], "section_titles": sec_titles}
 
-    def _prepare_ask(self, q):
-        """Retrieve files and build the prompt. Returns (found, messages or None, error or None)."""
-        found = self.search(q, limit=15, want_context=True)
+    def _prepare_ask(self, q, allowed=None):
+        """Retrieve files and build the prompt. Returns (found, messages or None, error or None).
+        allowed: only these files' text may reach the AI (None = everything)."""
+        found = self.search(q, limit=15, want_context=True, allowed=allowed)
         res = found["results"]
         if not self.llm_status(fresh=True)["chat"]:
             busy = self.cfg.get("vision_model") in (self.llm.models() or [])
@@ -283,6 +333,9 @@ class Engine:
         syllabus = []
         with self.lock:
             subs, units, sections, _ = self.parse_query(q)
+            if allowed is not None:                 # the syllabus comes from a course file: only if they can see it
+                subs = [s for s in subs if self._nodes[s]["anchor_items"] and
+                        all(int(a) in allowed for a in json.loads(self._nodes[s]["anchor_items"] or "[]"))]
             for sid in subs[:2]:
                 s = self._nodes[sid]
                 for n in sorted((n for n in self._nodes.values() if n["kind"] == "unit" and n["parent"] == sid),
@@ -316,8 +369,8 @@ class Engine:
             r["cited"] = i in cited
         return found
 
-    def ask(self, q):
-        found, msgs, err = self._prepare_ask(q)
+    def ask(self, q, allowed=None):
+        found, msgs, err = self._prepare_ask(q, allowed)
         answer = None
         if msgs:
             try:
@@ -327,9 +380,9 @@ class Engine:
         found = self._finish(found, answer)
         return {**found, "answer": answer, **({"error": err} if err else {})}
 
-    def ask_stream(self, q):
+    def ask_stream(self, q, allowed=None):
         """Yield events: results first (instant), then answer text as it is generated."""
-        found, msgs, err = self._prepare_ask(q)
+        found, msgs, err = self._prepare_ask(q, allowed)
         self._finish(found, None)
         yield {"type": "results", **found}
         if err:
@@ -348,14 +401,14 @@ class Engine:
             """SELECT id, name, ext, kind, category, node_id, dup_of, is_anchor, needs_ocr, place_conf
                FROM items ORDER BY name COLLATE NOCASE""")]
 
-    def tree(self):
+    def tree(self, visible=None):
         with self.lock:
             self.refresh()
-            return views.tree(self)
+            return views.tree(self, visible)
 
-    def smart(self, key):
+    def smart(self, key, visible=None):
         with self.lock:
-            return views.smart(self, key)
+            return views.smart(self, key, visible)
 
     def organiser(self, fn, *args, **kw):
         """Run one of views' correction functions under the lock (they bump the version)."""
@@ -364,15 +417,20 @@ class Engine:
             self.refresh()
             return out
 
-    def graph(self, scope="courses"):
+    def graph(self, scope="courses", visible=None):
+        with self.lock:
+            g = self._graph(scope, visible)
+        return g if visible is None else prune_graph(g)
+
+    def _graph(self, scope="courses", visible=None):
         """Hierarchy for the network view. Every node has a parent (None for hubs), so the browser can lay
         it out as one 'solar system' per course. scope: courses | study (+ auto topics) | all (+ everything)
         | organised (topics and category groups)."""
         with self.lock:
             self.refresh()
             if scope == "organised":
-                return views.graph_organised(self)
-            items = [i for i in self._items() if not i["dup_of"]]
+                return views.graph_organised(self, visible)
+            items = [i for i in views.only_visible(self._items(), visible) if not i["dup_of"]]
             nodes, present, item_course = [], {}, {}
 
             def add(nid, label, kind, parent, group, **extra):
@@ -423,7 +481,10 @@ class Engine:
             return {"nodes": nodes, "links": links, "bridges": bridge_links}
 
     # ------------------------------------------------------------ item
-    def item(self, item_id):
+    def item(self, item_id, visible=None):
+        ok = (lambda i: True) if visible is None else (lambda i: i in visible)
+        if not ok(item_id):
+            return None
         with self.lock:
             self.refresh()
             r = self.con.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone()
@@ -432,17 +493,20 @@ class Engine:
             r = dict(r)
             r.pop("vec", None)
             prim = r["dup_of"] or r["id"]
+            if not ok(prim):
+                prim = r["id"]
             copies = [dict(x) for x in self.con.execute(
-                "SELECT id, name, rel FROM items WHERE (id=? OR dup_of=?) AND id<>?", (prim, prim, r["id"]))]
-            versions = [dict(x) for x in self.con.execute(
+                "SELECT id, name, rel FROM items WHERE (id=? OR dup_of=?) AND id<>?", (prim, prim, r["id"]))
+                if ok(x["id"])]
+            versions = [x for x in (dict(x) for x in self.con.execute(
                 """SELECT i.id, i.name, i.rel FROM edges e JOIN items i ON i.id = CASE WHEN e.a=? THEN e.b ELSE e.a END
-                   WHERE e.kind='version' AND (e.a=? OR e.b=?)""", (prim, prim, prim))]
+                   WHERE e.kind='version' AND (e.a=? OR e.b=?)""", (prim, prim, prim))) if ok(x["id"])]
             related = []
             if self._IM is not None:
                 pos = np.where(self._iids == prim)[0]
                 if len(pos):
                     sims = self._IM @ self._IM[pos[0]]
-                    for j in np.argsort(-sims)[1:9]:
+                    for j in [j for j in np.argsort(-sims)[1:] if ok(int(self._iids[j]))][:8]:
                         x = self.con.execute("SELECT id, name, node_id FROM items WHERE id=?",
                                              (int(self._iids[j]),)).fetchone()
                         if x:

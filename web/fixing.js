@@ -35,7 +35,8 @@ async function openWrongPlace(id) {
   const where = [d.category && d.category.name, d.place, ...(d.topics || []).map((t) => "# " + t.name)].filter(Boolean);
   const box = openModal(`<h3>Where does <span class="fname">${esc(d.name)}</span> belong?</h3>
     <div class="now"><span class="label">Now</span> ${where.map((w) => `<span class="chip">${esc(w)}</span>`).join("") || '<span class="muted">nowhere yet</span>'}</div>
-    <p class="muted small">Change any of these. Atlas changes just this file unless you tick <b>Remember for similar files</b>.</p>
+    <p class="muted small">${isAdmin() ? `Change any of these. Atlas changes just this file unless you tick <b>Remember for similar files</b>.`
+      : `Pick where it belongs. Your choice goes to the admin, and the file moves once they approve it.`}</p>
     ${await organiserBlock(d, { compact: true })}`);
   box.onDone = async () => {
     box.close();
@@ -75,11 +76,12 @@ function closeMenuOutside(e) { if (!e.target.closest(".ctxmenu")) closeMenu(); }
 
 function fileMenu(e, item) {
   e.preventDefault();
-  const entries = [{ label: "Wrong place?", run: () => openWrongPlace(item.id) }];
+  const entries = canFix(item.id) ? [{ label: "Wrong place?", run: () => openWrongPlace(item.id) }] : [];
   if (canView(item.ext)) entries.push({ label: "View", run: () => viewFile(item.id, item.name, item.ext, 0) });
-  entries.push({ label: "Open", run: () => api("/api/open", { id: item.id }) },
-               { label: "Show in folder", run: () => api("/api/reveal", { id: item.id }) });
-  showMenu(e.clientX, e.clientY, entries);
+  if (ME.local && isAdmin()) entries.push({ label: "Open", run: () => api("/api/open", { id: item.id }) },
+                             { label: "Show in folder", run: () => api("/api/reveal", { id: item.id }) });
+  if (ME.shared && item.cat !== "folder") entries.push({ label: "Download", run: () => download(item.id) });
+  if (entries.length) showMenu(e.clientX, e.clientY, entries);
 }
 
 // ---------------------------------------------------------------- rules in plain words
@@ -316,7 +318,7 @@ function showGuide(values) {
 }
 
 $("#settings").onclick = showSettings;
-api("/api/settings").then((s) => { if (!s.values.setup_done && s.index_empty) showGuide(s.values); });
+api("/api/settings").then((s) => { if (!s.limited && !s.values.setup_done && s.index_empty) showGuide(s.values); });
 
 // ---------------------------------------------------------------- make it real (move files into real folders)
 const REAL_KINDS = new Set(["topic", "subject", "unit", "heading"]);
@@ -331,7 +333,7 @@ async function realInfo(fresh) {
 // The bar under a topic / course / unit / category heading: make it real, or show where its real folder is.
 async function realBar(n) {
   const host = $("#realbar");
-  if (!host || !n.okey || !REAL_KINDS.has(n.kind)) return;
+  if (!host || !n.okey || !REAL_KINDS.has(n.kind) || !isAdmin()) return;
   const info = await realInfo();
   const path = info.folders[n.okey];
   if (!path) {
@@ -428,7 +430,7 @@ async function renderDiskChanges(host) {
 }
 
 function groupMenu(e, n) {
-  if (!n.okey || !REAL_KINDS.has(n.kind)) return;
+  if (!n.okey || !REAL_KINDS.has(n.kind) || !isAdmin()) return;
   e.preventDefault();
   showMenu(e.clientX, e.clientY, [{ label: "Make this a real folder…", run: () => makeReal(n.okey) }]);
 }

@@ -7,8 +7,40 @@ const api = async (path, body) => {
   const opts = { headers: { "X-Atlas": "1" } };
   if (body !== undefined) { opts.method = "POST"; opts.body = JSON.stringify(body); opts.headers["Content-Type"] = "application/json"; }
   const r = await fetch(path, opts);
-  return r.json();
+  if (r.status === 401) { location.replace("/"); return new Promise(() => {}); }   // signed out: back to sign-in
+  const out = await r.json();
+  if (out && out.requested) toast(out.message || "Sent to the admin. It changes once they approve it.");
+  return out;
 };
+
+// ---------------------------------------------------------------- who is using Atlas (shared Atlas: sign-in and access)
+let ME = { shared: false, local: true, user: { admin: true } };
+let EDITABLE = null;                      // ids a signed-in non-admin may ask to change (null: everything)
+const isAdmin = () => !ME.shared || ME.user.admin;
+const canFix = (id) => isAdmin() || (EDITABLE && EDITABLE.has(+id));
+async function loadMe() {
+  try { ME = await api("/api/me"); } catch { return; }
+  EDITABLE = ME.editable ? new Set(ME.editable) : null;
+  document.body.classList.toggle("is-shared", !!ME.shared);
+  document.body.classList.toggle("is-user", !isAdmin());
+  document.body.classList.toggle("is-remote", !ME.local);
+  document.body.classList.toggle("can-upload", !!(ME.shared && ME.edit_folders && ME.edit_folders.length));
+  if (window.renderAccount) renderAccount();
+}
+let toastTimer = null;
+function toast(text) {
+  let t = $("#toast");
+  if (!t) { t = document.createElement("div"); t.id = "toast"; t.className = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
+  t.textContent = text;
+  t.classList.add("on");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("on"), 4000);
+}
+function download(id) {
+  const a = document.createElement("a");
+  a.href = "/download/" + id; a.download = "";
+  document.body.appendChild(a); a.click(); a.remove();
+}
 
 let mode = "search";
 let treeData = [];
@@ -70,9 +102,11 @@ async function refreshStatus() {
     else if (!log.classList.contains("hidden") && s.last) setTimeout(() => log.classList.add("hidden"), 4000);
     if (indexVersion !== null && s.version !== indexVersion && !s.busy) {   // index changed: refresh tree + network
       loadTree(); graphLoaded = false;
+      if (ME.shared) loadMe();
       if ($("#graph").classList.contains("on")) loadGraph();
     }
     if (!s.busy) indexVersion = s.version;
+    if (window.setPending) setPending(s.pending || 0);
     if (window.maybeOfferTour) maybeOfferTour(s);
     return s;
   } catch { $("#ai-label").textContent = "server stopped"; }
@@ -132,7 +166,7 @@ function treeNode(n, f, depth) {
       const d = document.createElement("div");
       d.className = "tfile";
       d.dataset.id = i.id;
-      if (n.okey && !f) makeReorderable(d, n, kids);
+      if (n.okey && !f && isAdmin()) makeReorderable(d, n, kids);
       d.title = i.name + (i.kind_id && HEAD[i.kind_id] ? "  ·  " + HEAD[i.kind_id].name : "");
       const ext = (i.ext || "").replace(".", "").slice(0, 4) || (i.cat === "folder" || i.cat === "code-project" ? "dir" : "—");
       d.innerHTML = `<span class="ext">${esc(ext)}</span><span class="nm">${i.anchor ? "⚓ " : ""}${esc(i.name)}${i.copies ? `  ×${i.copies + 1}` : ""}</span>`;
@@ -261,9 +295,10 @@ function card(r) {
     </div>
     <div class="acts">
       ${canView(r.ext) && r.kind !== "bundle" ? `<button class="btn primary" data-view="${r.id}" data-ext="${esc(r.ext)}" data-name="${esc(r.name)}" data-page="${r.page || ""}">View</button>` : ""}
-      <button class="btn${canView(r.ext) && r.kind !== "bundle" ? "" : " primary"}" data-open="${r.id}">Open</button>
-      <button class="btn" data-reveal="${r.id}">Show in folder</button>
-      <button class="btn wrong" data-wrong="${r.id}" title="Put it in a different category, course or topic">Wrong place?</button>
+      <button class="btn${canView(r.ext) && r.kind !== "bundle" ? "" : " primary"} local-only" data-open="${r.id}">Open</button>
+      <button class="btn local-only" data-reveal="${r.id}">Show in folder</button>
+      ${ME.shared && r.kind !== "bundle" ? `<button class="btn" data-download="${r.id}">Download</button>` : ""}
+      ${canFix(r.id) ? `<button class="btn wrong" data-wrong="${r.id}" title="${isAdmin() ? "Put it in a different category, course or topic" : "Ask the admin to put it somewhere else"}">Wrong place?</button>` : ""}
     </div></div>`;
 }
 
@@ -272,6 +307,7 @@ function bindCards(root = $("#results")) {
   root.querySelectorAll("[data-open]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); api("/api/open", { id: +b.dataset.open }); }));
   root.querySelectorAll("[data-view]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); viewFile(+b.dataset.view, b.dataset.name, b.dataset.ext, +b.dataset.page || 0); }));
   root.querySelectorAll("[data-reveal]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); api("/api/reveal", { id: +b.dataset.reveal }); }));
+  root.querySelectorAll("[data-download]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); download(+b.dataset.download); }));
   root.querySelectorAll("[data-wrong]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); openWrongPlace(+b.dataset.wrong); }));
 }
 
@@ -367,7 +403,7 @@ async function showDetail(id) {
     <h3>${esc(d.name)}</h3>
     <div class="path">${esc(d.path)}</div>
     <div class="muted small">${esc((d.type || "").replace("-", " "))} · ${fmt(d.size)}${d.pages ? ` · ${d.pages} pages` : ""} · modified ${new Date(d.mtime * 1000).toLocaleDateString()}</div>
-    <div class="row">${d.exists ? `${canView(d.ext) && d.kind === "file" ? `<button class="btn primary" data-view="${d.id}" data-ext="${esc(d.ext)}" data-name="${esc(d.name)}">View</button>` : ""}<button class="btn${canView(d.ext) && d.kind === "file" ? "" : " primary"}" data-open="${d.id}">Open</button><button class="btn" data-reveal="${d.id}">Show in folder</button><button class="btn wrong" data-wrong="${d.id}">Wrong place?</button>` : `<span class="b ocr">file no longer exists</span>`}</div>
+    <div class="row">${d.exists ? `${canView(d.ext) && d.kind === "file" ? `<button class="btn primary" data-view="${d.id}" data-ext="${esc(d.ext)}" data-name="${esc(d.name)}">View</button>` : ""}<button class="btn${canView(d.ext) && d.kind === "file" ? "" : " primary"} local-only" data-open="${d.id}">Open</button><button class="btn local-only" data-reveal="${d.id}">Show in folder</button>${ME.shared && d.kind === "file" ? `<button class="btn" data-download="${d.id}">Download</button>` : ""}${canFix(d.id) ? `<button class="btn wrong" data-wrong="${d.id}">Wrong place?</button>` : ""}` : `<span class="b ocr">file no longer exists</span>`}</div>
     ${await organiserBlock(d)}
     ${d.place ? `<h4>Course</h4><div class="why"><b>${esc(d.place)}</b><br><span class="muted">${esc(d.place_conf || "")} confidence — ${esc(d.place_reason || "")}</span></div>` : ""}
     ${d.note ? `<h4>Note</h4><div class="why">${esc(d.note)}</div>` : ""}
@@ -409,6 +445,7 @@ async function viewFile(id, name, ext, page) {
   switchTab("viewer");
 }
 $("#viewer-open").onclick = () => viewing && api("/api/open", { id: viewing });
+$("#viewer-download").onclick = () => viewing && download(viewing);
 $("#viewer-reveal").onclick = () => viewing && api("/api/reveal", { id: viewing });
 $("#viewer-close").onclick = () => {
   $("#viewer-body").innerHTML = ""; viewing = null;
@@ -458,6 +495,7 @@ $(".brand").style.cursor = "pointer";
 $(".brand").title = "Back to the start";
 
 (async () => {
+  await loadMe();
   try { await loadHeadings(); } catch {}
   await loadTree();
   showStart();

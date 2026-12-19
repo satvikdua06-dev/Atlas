@@ -89,10 +89,32 @@ def set_order(eng, container, item_ids):
     return {"ok": True}
 
 
-def tree(eng):
+def only_visible(items, visible):
+    """Keep the files a person may see. A copy whose original they can't see stands in for it."""
+    if visible is None:
+        return items
+    out = [dict(i) for i in items if i["id"] in visible]
+    for i in out:
+        if i.get("dup_of") and i["dup_of"] not in visible:
+            i["dup_of"] = None
+    return out
+
+
+def prune(nodes):
+    """Drop topics, courses and groups with nothing left in them (sections stay)."""
+    out = []
+    for n in nodes:
+        n["children"] = prune(n["children"])
+        n["count"] = len({i["id"] for i in _all_items(n)})
+        if n["count"] or n["kind"] == "section" or (n["kind"] == "smart" and n["key"] == "s-needs-review"):
+            out.append(n)
+    return out
+
+
+def tree(eng, visible=None):
     con = eng.con
     orders = _order_map(con)
-    items = _items(con)
+    items = only_visible(_items(con), visible)
     by_id = {i["id"]: i for i in items}
     copies = Counter(i["dup_of"] for i in items if i["dup_of"])
     live = [i for i in items if not i["dup_of"]]
@@ -159,7 +181,7 @@ def tree(eng):
                                                  f"h:{h['id']}", hid=h["id"], description=h["description"]))
     gname = {h["group"]: h["group_name"] for h in hs}
     cat_kids = [_mk(f"g-{g}", gname[g], "group", children=groups[g]) for g in order if groups[g]]
-    sugg = open_suggestions(con)
+    sugg = open_suggestions(con) if visible is None else []
     smart_kids = []
     for key, label in SMART:
         ids = smart_items(con, key)
@@ -169,17 +191,19 @@ def tree(eng):
         if key == "needs-review":
             node["count"] += len(sugg)
         smart_kids.append(node)
-    return [_mk("topics", "Topics", "section", children=topic_kids),
-            _mk("categories", "Categories", "section", children=cat_kids),
-            _mk("smart", "Smart views", "section", children=smart_kids)]
+    out = [_mk("topics", "Topics", "section", children=topic_kids),
+           _mk("categories", "Categories", "section", children=cat_kids),
+           _mk("smart", "Smart views", "section", children=smart_kids)]
+    return out if visible is None else prune(out)
 
 
-def smart(eng, key):
+def smart(eng, key, visible=None):
     con = eng.con
-    rows = {r["id"]: dict(r) for r in con.execute("SELECT id, name, ext, category, kind_id, kind_reason, rel FROM items")}
+    rows = {r["id"]: dict(r) for r in con.execute("SELECT id, name, ext, category, kind_id, kind_reason, rel FROM items")
+            if visible is None or r["id"] in visible}
     out = {"items": [rows[i] for i in smart_items(con, key) if i in rows]}
     if key == "needs-review":
-        out["suggestions"] = open_suggestions(con)
+        out["suggestions"] = open_suggestions(con) if visible is None else []
     return out
 
 
@@ -388,7 +412,7 @@ def conflict(eng, item_id, action):
     return {"ok": True}
 
 
-def graph_organised(eng):
+def graph_organised(eng, visible=None):
     """Network of topics and category groups: files sit with their first topic (else their category group)
     and have a line to every other topic and to their category group."""
     con = eng.con
@@ -409,7 +433,11 @@ def graph_organised(eng):
     for r in con.execute("SELECT item_id, node_id FROM item_topics"):
         if r[1] in tps:
             member[r[0]].append(r[1])
-    for i in con.execute("SELECT id, name, ext, kind_id, kind, is_anchor FROM items WHERE dup_of IS NULL"):
+    for i in con.execute("SELECT id, name, ext, kind_id, kind, is_anchor, dup_of FROM items"):
+        if visible is None and i["dup_of"]:
+            continue
+        if visible is not None and (i["id"] not in visible or (i["dup_of"] and i["dup_of"] in visible)):
+            continue
         g = hs.get(i["kind_id"] or "", {}).get("group", "other")
         ts = member.get(i["id"], [])
         home = f"t{ts[0]}" if ts else f"g-{g}"
@@ -429,15 +457,33 @@ def graph_organised(eng):
 PARSE_ERROR = "Couldn't work that out. Pick the parts below."
 
 
-def _rule_targets(con):
-    """{'category'|'topic'|'course': {shown name: target}} for everything a rule can point at."""
+def _visible_places(con, visible):
+    """Topic and course node ids that hold at least one file this person may see."""
+    topics_seen = {r[1] for r in con.execute("SELECT item_id, node_id FROM item_topics") if r[0] in visible}
+    parent = {r[0]: r[1] for r in con.execute("SELECT id, parent FROM nodes")}
+    subjects = set()
+    for r in con.execute("SELECT id, node_id FROM items WHERE node_id IS NOT NULL"):
+        if r[0] in visible:
+            n = r[1]
+            while parent.get(n):
+                n = parent[n]
+            subjects.add(n)
+    return topics_seen, subjects
+
+
+def _rule_targets(con, visible=None):
+    """{'category'|'topic'|'course': {shown name: target}} for everything a rule can point at.
+    visible: only topics and courses holding a file this person may see (None = all)."""
     out = {"category": {}, "topic": {}, "course": {}}
+    topics_seen, subjects_seen = _visible_places(con, visible) if visible is not None else (None, None)
     for h in headings.load(con):
         if not h.get("hidden"):
             out["category"][h["name"]] = h["id"]
     for t in con.execute("SELECT id, name FROM nodes WHERE kind='topic'"):
-        out["topic"][t["name"]] = t["id"]
-    subj = {s["id"]: s for s in con.execute("SELECT id, name, code, aliases FROM nodes WHERE kind='subject'")}
+        if topics_seen is None or t["id"] in topics_seen:
+            out["topic"][t["name"]] = t["id"]
+    subj = {s["id"]: s for s in con.execute("SELECT id, name, code, aliases FROM nodes WHERE kind='subject'")
+            if subjects_seen is None or s["id"] in subjects_seen}
     names = {sid: [n for n in [s["name"], s["code"], *json.loads(s["aliases"] or "[]")] if n] for sid, s in subj.items()}
     for sid, s in subj.items():
         for n in names[sid]:

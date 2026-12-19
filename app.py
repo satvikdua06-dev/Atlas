@@ -1,6 +1,7 @@
 """File Atlas as a desktop app: the same local server, shown in its own window instead of a browser tab.
 
   pythonw app.py      (or double-click the "File Atlas" shortcut made by  python make_shortcut.py)
+  pythonw app.py --shared   the shared Atlas: its own folder and index; people on the same network sign in
 
 Closing the window stops everything. If File Atlas is already running (for example from  python run.py serve),
 the window simply attaches to it.
@@ -37,6 +38,9 @@ class Api:
 
 def main():
     from atlas import config
+    shared = "--shared" in sys.argv
+    if shared:
+        config.use_shared()
     cfg = config.load()
     log_path = Path(cfg["db_path"]).parent / "atlas.log"
     log_file = open(log_path, "a", encoding="utf-8", buffering=1)
@@ -63,11 +67,13 @@ def main():
         log(f"File Atlas app started ({url})")
 
     icon = BASE / "web" / "icon.ico"
-    webview.create_window("File Atlas", url, width=1440, height=900, min_size=(900, 600),
+    webview.create_window("File Atlas — shared" if shared else "File Atlas", url, width=1440, height=900, min_size=(900, 600),
                           background_color="#0f1115", text_select=True, maximized=True, js_api=Api())
     webview.start(private_mode=False, storage_path=str(Path(cfg["db_path"]).parent / "webview"),
                   icon=str(icon) if icon.exists() else None)
     if server:
+        if shared:
+            server.stop_lan()
         server.shutdown()
     from atlas import localai
     localai.stop_all()

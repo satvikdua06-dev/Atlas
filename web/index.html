@@ -26,6 +26,7 @@
       <button type="button" data-size="s">S</button><button type="button" data-size="m">M</button><button type="button" data-size="l">L</button><button type="button" data-size="xl">XL</button>
     </div>
     <span id="ai-dot" class="dot"></span><span id="ai-label">…</span>
+    <button type="button" id="account" class="account shared-only" aria-haspopup="menu"></button>
   </div>
 </header>
 
@@ -43,11 +44,13 @@
       <button data-tab="viewer" id="viewer-tab" class="hidden">Viewer</button>
       <span class="spacer"></span>
       <div class="tools">
+        <button id="upload" class="ghost upload-only" title="Add files to a folder you can edit">Upload</button>
+        <button id="people" class="ghost shared-admin" title="People, access levels, approvals and network sharing">People &amp; access<span id="pending" class="pill hidden"></span></button>
         <button id="describe" class="ghost hidden" title="Describe images with the local vision model">Describe images</button>
         <button id="ocr" class="ghost hidden" title="Read scanned / handwritten notes with the local vision model">Read handwriting</button>
-        <button id="manage" class="ghost" title="Your rules and the list of headings">Rules &amp; headings</button>
-        <button id="settings" class="ghost" title="Folder, private words, AI models">Settings</button>
-        <button id="reindex" class="ghost" title="Look for new / changed files now">Re-index</button>
+        <button id="manage" class="ghost admin-only" title="Your rules and the list of headings">Rules &amp; headings</button>
+        <button id="settings" class="ghost admin-only" title="Folder, private words, AI models">Settings</button>
+        <button id="reindex" class="ghost admin-only" title="Look for new / changed files now">Re-index</button>
       </div>
     </nav>
     <div id="results" class="pane on"></div>
@@ -55,8 +58,9 @@
       <div class="viewer-bar">
         <span id="viewer-name" class="viewer-name"></span>
         <span class="spacer"></span>
-        <button id="viewer-open" class="btn">Open in default app</button>
-        <button id="viewer-reveal" class="btn">Show in folder</button>
+        <button id="viewer-open" class="btn local-only">Open in default app</button>
+        <button id="viewer-reveal" class="btn local-only">Show in folder</button>
+        <button id="viewer-download" class="btn shared-only">Download</button>
         <button id="viewer-close" class="btn" title="Close the viewer">Close</button>
       </div>
       <div id="viewer-body" class="viewer-body"></div>
@@ -89,5 +93,6 @@
 <script src="/fixing.js"></script>
 <script src="/voice.js"></script>
 <script src="/tour.js"></script>
+<script src="/people.js"></script>
 </body>
 </html>

@@ -139,6 +139,35 @@ python audit.py            # list suspicious placements
 - **Welcome guide.** The first time Atlas opens with an empty index, a three-step guide asks which folder to
   organise.
 
+## Shared Atlas (this computer as the server)
+
+Let other people on the **same Wi-Fi or office network** use Atlas from their own browser, each seeing only the
+folders their access level allows. Everything still runs on this computer; their devices store and run nothing.
+
+```
+pythonw app.py --shared          (installed app: Start menu → "File Atlas (shared)")
+```
+
+- It has **its own folder, index and settings** (default folder `Documents\AtlasShared`; data in `shared\`, or
+  `%LOCALAPPDATA%\FileAtlas\shared` for the installed app). Your personal Atlas is not touched or shown.
+- The first time, create the **admin** account (only possible on this computer).
+- **People & access** (admin):
+  - **Levels & folders:** make access levels (e.g. *Finance staff*) and give each **View** or **Edit** on folders.
+    A folder includes its subfolders; if two grants overlap, the stronger one wins.
+  - **People:** add people with a temporary password and one access level; they choose their own password the
+    first time they sign in.
+  - **Waiting for you:** changes and uploads people asked for. Nothing changes until you approve it.
+  - **Network:** the address to give people (`https://<this computer>:8780`), sharing on/off, and
+    **Accept uploads automatically**.
+  - **Activity:** who signed in, searched, asked, viewed, downloaded, requested or uploaded what, and when.
+- **View:** search, Ask AI, voice, view and download. **Edit:** also *Wrong place?*, Tell Atlas changes and
+  **Upload**, all sent to the admin for approval. Uploads wait outside the shared folder until approved.
+- Every search, AI answer, list, count and network view only uses files the person may see; Ask AI never gets
+  text from other files. Settings, rules, re-indexing and real folders are admin-only.
+- On other devices the browser warns once that the connection isn't private (Atlas makes its own certificate):
+  choose **Advanced → Continue**. On this computer, allow Atlas through Windows Firewall for **private networks**.
+  This computer has to stay on and awake while people use it. With several people asking at once, AI answers queue.
+
 ## Configuration
 Settings can be changed in the app (above). Defaults are in `config.json`. Your own changes go in
 **`config.local.json`**, which is git-ignored, e.g.:

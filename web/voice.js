@@ -105,17 +105,26 @@ async function act(p, text, box) {
   const out = $("#tl-out", box);
   if (p.action === "search" || p.action === "ask") { box.close(); return runSearch(p.query, p.action); }
   if (p.action === "open_settings") { box.close(); return showSettings(); }
-  if (p.action === "open") { box.close(); return api("/api/open", { id: p.files[0].id }); }
+  if (p.action === "open") {
+    box.close();
+    const f = p.files[0];
+    if (ME.local && isAdmin()) return api("/api/open", { id: f.id });
+    return canView(f.ext || (f.name.match(/\.[^.]+$/) || [""])[0]) ? viewFile(f.id, f.name, (f.name.match(/\.[^.]+$/) || [""])[0], 0) : download(f.id);
+  }
   if (p.action === "unknown") {
     out.innerHTML = `<div class="proposal"><p>${esc(p.summary)}</p><div class="row"><button class="btn primary" id="tl-s">Search</button></div></div>`;
     $("#tl-s", out).onclick = () => { box.close(); runSearch(p.query, "search"); };
+    return;
+  }
+  if (!isAdmin() && ["make_real", "undo_last_move", "make_rule", "open_settings"].includes(p.action)) {
+    out.innerHTML = `<div class="proposal"><p>${esc(p.summary)}</p><p class="muted small">Only the admin can do that.</p></div>`;
     return;
   }
   const files = p.files || [];
   out.innerHTML = `<div class="proposal"><p><b>${esc(p.summary)}</b></p>
     ${files.length ? `<div class="rlist">${files.map((f) => `<label class="small"><input type="checkbox" checked data-fid="${f.id}"> ${esc(f.name)}</label>`).join("")}</div>
       <p class="muted small">Untick any file that isn't meant.</p>` : ""}
-    <div class="row"><button class="btn primary" id="tl-do">${p.action === "make_real" ? "Show me the files" : p.action === "make_rule" ? "Open the rule" : "Do it"}</button>
+    <div class="row"><button class="btn primary" id="tl-do">${p.action === "make_real" ? "Show me the files" : p.action === "make_rule" ? "Open the rule" : isAdmin() ? "Do it" : "Ask the admin"}</button>
       <button class="btn" id="tl-cancel">Cancel</button></div></div>`;
   $("#tl-cancel", out).onclick = () => box.close();
   $("#tl-do", out).onclick = async () => {

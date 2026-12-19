@@ -32,6 +32,7 @@ Source: "..\dist\FileAtlas\*"; DestDir: "{app}"; Flags: ignoreversion recursesub
 
 [Icons]
 Name: "{autoprograms}\File Atlas"; Filename: "{app}\FileAtlas.exe"
+Name: "{autoprograms}\File Atlas (shared)"; Filename: "{app}\FileAtlas.exe"; Parameters: "--shared"; Comment: "Share a folder with people on your network"
 Name: "{autodesktop}\File Atlas"; Filename: "{app}\FileAtlas.exe"; Tasks: desktopicon
 
 [Run]

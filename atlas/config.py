@@ -9,6 +9,19 @@ FROZEN = bool(getattr(sys, "frozen", False))          # running as the installed
 # BASE: the program's own files (web pages, engines). DATA: the person's settings, index and models.
 BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
 DATA = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "FileAtlas" if FROZEN else BASE
+SHARED = False          # the shared profile (python app.py --shared): its own folder, index and settings
+
+
+def use_shared():
+    global SHARED
+    SHARED = True
+
+
+def shared_dir():
+    return DATA / "shared"
+
+
+SHARED_DEFAULTS = {"port": 8781, "root": "~/Documents/AtlasShared", "ai_backend": "builtin", "shared": True}
 
 DEFAULTS = {
     "root": "~/Downloads",
@@ -40,6 +53,10 @@ DEFAULTS = {
     "model_set": "standard",
     "setup_done": False,
     "tour_done": False,                  # the guided tour was finished, skipped or declined
+    "share_enabled": True,               # shared profile: other devices on the network may sign in
+    "lan_port": 8780,
+    "auto_accept_uploads": False,        # shared profile: uploads go in at once instead of waiting for the admin
+    "upload_max_mb": 500,
 }
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
@@ -107,14 +124,20 @@ SETTINGS = {
     "embed_model": _text, "vision_model": _text, "setup_done": _bool, "tour_done": _bool,
     "ai_backend": lambda v: None if v in ("builtin", "lmstudio") else "must be 'builtin' or 'lmstudio'",
     "model_set": lambda v: None if v in ("standard", "best") else "must be Standard or Best quality",
+    "share_enabled": _bool, "lan_port": _int_between(1024, 65535), "auto_accept_uploads": _bool,
+    "upload_max_mb": _int_between(1, 4000),
 }
 LABELS = {"root": "Folder to organise", "max_read_mb": "Large-file limit", "watch_seconds": "Check for new files",
           "auto_ocr": "Read scans automatically", "private_words": "Private words", "llm_base_url": "AI server address",
           "chat_model": "Chat model", "embed_model": "Search model", "vision_model": "Image model",
-          "setup_done": "Welcome guide", "tour_done": "Guided tour", "ai_backend": "AI engine", "model_set": "AI quality"}
+          "setup_done": "Welcome guide", "tour_done": "Guided tour", "share_enabled": "Share on the network",
+          "lan_port": "Network port", "auto_accept_uploads": "Accept uploads automatically",
+          "upload_max_mb": "Largest upload", "ai_backend": "AI engine", "model_set": "AI quality"}
 
 
 def settings_path():
+    if SHARED:
+        return shared_dir() / "settings.json"
     return DATA / "settings.json" if FROZEN else BASE / "config.local.json"
 
 
@@ -142,14 +165,20 @@ def load():
     if FROZEN:
         cfg.update(ai_backend="builtin", port=8770)
     # a checkout reads config.json then config.local.json; the installed app only its own settings.json
-    for p in ([] if FROZEN else [BASE / "config.json"]) + [settings_path()]:
-        if p.exists():
-            cfg.update(json.loads(p.read_text(encoding="utf-8")))
+    if not FROZEN and (BASE / "config.json").exists():
+        cfg.update(json.loads((BASE / "config.json").read_text(encoding="utf-8")))
+    if SHARED:
+        cfg.update(SHARED_DEFAULTS)
+        shared_dir().mkdir(parents=True, exist_ok=True)
+    if settings_path().exists():
+        cfg.update(json.loads(settings_path().read_text(encoding="utf-8")))
     cfg["root"] = os.path.abspath(os.path.expandvars(os.path.expanduser(cfg["root"])))
+    if SHARED:
+        os.makedirs(cfg["root"], exist_ok=True)
     for k in ("whisper_server", "whisper_model"):
         if cfg.get(k) and not os.path.isabs(cfg[k]):
             cfg[k] = str(BASE / cfg[k])
-    data = DATA / "data" if FROZEN else BASE / cfg["data_dir"]
+    data = shared_dir() / "data" if SHARED else DATA / "data" if FROZEN else BASE / cfg["data_dir"]
     data.mkdir(parents=True, exist_ok=True)
     cfg["data_path"] = str(data)
     cfg["db_path"] = str(data / "atlas.db")

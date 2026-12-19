@@ -37,3 +37,4 @@ dist/
 
 # Windows Sandbox test run
 sandbox-test/
+shared/

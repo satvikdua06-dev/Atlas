@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · File Atlas</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="signin-page">
+<main class="signin">
+  <div class="brand"><span class="logo">◈</span> File Atlas</div>
+  <form id="f" class="signin-card" autocomplete="on">
+    <h1 id="title">Sign in</h1>
+    <p id="lead" class="muted">Use the name and password the admin gave you.</p>
+    <label id="row-name" class="hidden">Your name <input id="name" autocomplete="name"></label>
+    <label>User name <input id="username" autocomplete="username" required autocapitalize="none" spellcheck="false"></label>
+    <label id="row-pw">Password <input id="password" type="password" autocomplete="current-password" required></label>
+    <label id="row-new" class="hidden">New password <input id="newpw" type="password" autocomplete="new-password" minlength="8"></label>
+    <label id="row-new2" class="hidden">New password again <input id="newpw2" type="password" autocomplete="new-password"></label>
+    <div id="msg" class="msg" role="alert"></div>
+    <button class="btn primary" id="go" type="submit">Sign in</button>
+  </form>
+  <p class="muted small signin-foot">Everything stays on the computer running Atlas.</p>
+</main>
+<script src="/login.js"></script>
+</body>
+</html>
