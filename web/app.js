@@ -19,7 +19,7 @@ let EDITABLE = null;                      // ids a signed-in non-admin may ask t
 const isAdmin = () => !ME.shared || ME.user.admin;
 const canFix = (id) => isAdmin() || (EDITABLE && EDITABLE.has(+id));
 async function loadMe() {
-  try { ME = await api("/api/me"); } catch { return; }
+  try { const m = await api("/api/me"); if (m && m.user) ME = m; } catch { return; }   // older server: stay the owner
   EDITABLE = ME.editable ? new Set(ME.editable) : null;
   document.body.classList.toggle("is-shared", !!ME.shared);
   document.body.classList.toggle("is-user", !isAdmin());
