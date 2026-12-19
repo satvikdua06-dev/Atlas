@@ -389,7 +389,9 @@ def make_server(cfg, log, initial_scan=False):
 
         def _body(self):
             n = int(self.headers.get("Content-Length") or 0)
-            return json.loads(self.rfile.read(n).decode("utf-8") or "{}") if n else {}
+            if n > MAX_JSON:                        # never hold a huge request in memory (anyone on the network can send one)
+                raise _TooBig()
+            return json.loads(self.rfile.read(n).decode("utf-8") or "{}") if n > 0 else {}
 
         # -------------------------------------------------------- sign-in
         def _cookie(self):
@@ -407,6 +409,10 @@ def make_server(cfg, log, initial_scan=False):
 
         def _local(self):
             return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+        def _can_switch(self):
+            """Only the app window on this computer can close and reopen as the other Atlas."""
+            return self._local() and callable(getattr(self.server, "on_switch", None))
 
         def _who(self, path):
             """The signed-in person (the owner when not shared); None after sending the sign-in page or a 401."""
@@ -585,7 +591,7 @@ def make_server(cfg, log, initial_scan=False):
                         return self._send(200, {"values": {"setup_done": True, "tour_done": bool(user["tour_done"])},
                                                 "index_empty": False, "voice": speech.available(cfg),
                                                 "limited": True})
-                    return self._send(200, settings_payload())
+                    return self._send(200, {**settings_payload(), "can_switch": self._can_switch()})
                 if u.path == "/api/models":
                     return self._send(200, models_payload())
                 if u.path == "/api/real":
@@ -620,7 +626,7 @@ def make_server(cfg, log, initial_scan=False):
                     return self._send(200, {"requests": A(access.requests, None, user["id"], 50),
                                             "uploads": A(access.uploads, None, user["id"])})
                 if u.path == "/api/admin":
-                    return self._send(200, admin_payload())
+                    return self._send(200, {**admin_payload(), "can_switch": self._can_switch()})
                 if u.path == "/api/audit":
                     return self._send(200, {"log": A(access.audit_log, int(qs.get("limit", 300)))})
                 if u.path == "/api/upload_file":           # admin looks at a waiting upload before deciding
@@ -899,12 +905,27 @@ def make_server(cfg, log, initial_scan=False):
                 if u.path == "/api/reindex":
                     started = run_job(force_structure=bool(body.get("structure")))
                     return self._send(200, {"started": started})
+                if u.path == "/api/switch_mode":
+                    to = body.get("to")
+                    if to not in ("shared", "personal"):
+                        return self._send(200, {"error": "Choose the personal or the shared Atlas."})
+                    if (to == "shared") == shared:
+                        return self._send(200, {"error": f"This is already the {to} Atlas."})
+                    if not self._can_switch():
+                        return self._send(200, {"error": "Switch from the File Atlas window on this computer."})
+                    if shared:
+                        audit(user, "switched to the personal Atlas", "")
+                    self.server.on_switch(to)
+                    return self._send(200, {"ok": True})
                 if u.path == "/api/admin":
                     try:
                         return self._send(200, admin_action(user, body))
                     except ValueError as e:
                         return self._send(200, {"error": str(e)})
                 self._send(404, {"error": "not found"})
+            except _TooBig:
+                self.close_connection = True
+                self._send(413, {"error": "That request is too large."})
             except Exception as e:
                 self._send(500, {"error": f"{type(e).__name__}: {e}"})
 
@@ -986,6 +1007,13 @@ def make_server(cfg, log, initial_scan=False):
     if shared and cfg.get("share_enabled"):
         start_lan()
     return server, f"http://127.0.0.1:{port}/"
+
+
+MAX_JSON = 1_000_000
+
+
+class _TooBig(Exception):
+    pass
 
 
 def _attachment(name):

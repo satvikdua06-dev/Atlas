@@ -144,9 +144,11 @@ python audit.py            # list suspicious placements
 Let other people on the **same Wi-Fi or office network** use Atlas from their own browser, each seeing only the
 folders their access level allows. Everything still runs on this computer; their devices store and run nothing.
 
-```
-pythonw app.py --shared          (installed app: Start menu → "File Atlas (shared)")
-```
+Turn it on from inside the app: **Settings → Share with people on my network → Switch to the shared Atlas**. The
+window closes and reopens as the shared Atlas. **Switch to my personal Atlas** (in Settings, or People & access →
+Network) goes back. File Atlas opens as whichever one was used last, so a restarted laptop comes back as the
+server. Only one runs at a time, so the AI is never loaded twice. (`pythonw app.py --shared` / `--personal` and
+the installer's "File Atlas (shared)" shortcut still work.)
 
 - It has **its own folder, index and settings** (default folder `Documents\AtlasShared`; data in `shared\`, or
   `%LOCALAPPDATA%\FileAtlas\shared` for the installed app). Your personal Atlas is not touched or shown.

@@ -21,8 +21,30 @@ def shared_dir():
     return DATA / "shared"
 
 
+def mode_path():
+    """Which Atlas (personal or shared) was used last, so the app reopens as that one."""
+    return DATA / "data" / "last_mode.txt"
+
+
+def remember_mode(mode):
+    mode_path().parent.mkdir(parents=True, exist_ok=True)
+    mode_path().write_text("shared" if mode == "shared" else "personal", encoding="utf-8")
+
+
+def choose_mode(argv):
+    """--shared / --personal always win; otherwise the one used last; the personal Atlas the first time."""
+    if "--shared" in argv:
+        return "shared"
+    if "--personal" in argv:
+        return "personal"
+    try:
+        return "shared" if mode_path().read_text(encoding="utf-8").strip() == "shared" else "personal"
+    except OSError:
+        return "personal"
+
+
 SHARED_DEFAULTS = {"port": 8781, "root": "~/Documents/AtlasShared", "ai_backend": "builtin", "shared": True,
-                   "parallel_answers": 4}
+                   "parallel_answers": 4, "setup_done": True}   # its folder and AI are already set: no welcome guide
 
 DEFAULTS = {
     "root": "~/Downloads",
@@ -173,6 +195,13 @@ def load():
     if SHARED:
         cfg.update(SHARED_DEFAULTS)
         shared_dir().mkdir(parents=True, exist_ok=True)
+        own = DATA / "settings.json" if FROZEN else BASE / "config.local.json"
+        try:                                    # same AI quality as the personal Atlas: those models are downloaded
+            mine = json.loads(own.read_text(encoding="utf-8"))
+            if mine.get("model_set") in ("standard", "best"):
+                cfg["model_set"] = mine["model_set"]
+        except (OSError, ValueError):
+            pass
     if settings_path().exists():
         cfg.update(json.loads(settings_path().read_text(encoding="utf-8")))
     cfg["root"] = os.path.abspath(os.path.expandvars(os.path.expanduser(cfg["root"])))

@@ -220,6 +220,8 @@ async function showSettings() {
         <label class="small" for="st-vision">Image model</label><input id="st-vision" value="${esc(v.vision_model)}">
       </details>
 
+      ${s.can_switch ? switchSection(document.body.classList.contains("is-shared")) : ""}
+
       <label class="label">Changes on disk</label>
       <div class="muted small">Folders Atlas made real. Undo puts the files back where they were.</div>
       <div id="st-disk" class="rulelist"></div>
@@ -246,6 +248,7 @@ async function showSettings() {
   if ($("#st-browse")) $("#st-browse").onclick = async () => { const p = await window.pywebview.api.pick_folder(); if (p) $("#st-root").value = p; };
   $("#st-rescan").onclick = async () => { await api("/api/reindex", { structure: true }); msg("Re-scanning the whole folder. This runs in the background.", "ok"); refreshStatus(); };
   $("#st-guide").onclick = () => showGuide(v);
+  bindSwitch(R);
   const msg = (t, kind) => { const m = $("#st-msg"); m.textContent = t; m.className = "msg " + (kind || ""); };
   $("#st-save").onclick = async () => {
     const want = { root: $("#st-root").value.trim(), max_read_mb: +$("#st-mb").value, watch_seconds: +$("#st-watch").value,
@@ -261,6 +264,30 @@ async function showSettings() {
     msg(changes.root || changes.max_read_mb || changes.private_words ? "Saved. Atlas is updating the list in the background." : "Saved.", "ok");
     refreshStatus();
   };
+}
+
+// ---------------------------------------------------------------- personal <-> shared Atlas
+function switchSection(isShared) {
+  return isShared
+    ? `<label class="label">Personal Atlas</label>
+       <div class="muted small">Close the shared Atlas and reopen your own. People on the network can't sign in until you switch back.</div>
+       <div class="row"><button class="btn" data-switch="personal">Switch to my personal Atlas</button></div>`
+    : `<label class="label">Share with people on my network</label>
+       <div class="muted small">The shared Atlas has its own folder (Documents\\AtlasShared), its own list and its own accounts. Your own files stay private.</div>
+       <div class="row"><button class="btn" data-switch="shared">Switch to the shared Atlas</button></div>`;
+}
+
+function bindSwitch(scope) {
+  scope.querySelectorAll("[data-switch]").forEach((b) => (b.onclick = async () => {
+    const to = b.dataset.switch;
+    const ask = to === "shared"
+      ? "Close this Atlas and reopen as the shared Atlas? People on the same network can then sign in. Next time File Atlas opens as the shared one, until you switch back."
+      : "Close the shared Atlas and reopen your personal one? People signed in from other devices lose access until you switch back.";
+    if (!confirm(ask)) return;
+    const out = await api("/api/switch_mode", { to });
+    if (out.error) return alert(out.error);
+    document.body.innerHTML = `<div class="switching"><h2>Switching to the ${to} Atlas…</h2><p class="muted">This window closes and File Atlas reopens in a few seconds.</p></div>`;
+  }));
 }
 
 // ---------------------------------------------------------------- welcome guide (first start)
